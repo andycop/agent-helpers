@@ -1,0 +1,50 @@
+# PR gate: the committed dist/ and manifest.json must be exactly what the build
+# produces from src + _lib + meta.json, hashes must match, and unit tests pass.
+# Untested until the repository has a remote (see README).
+name: build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install (lockfile only)
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Fail if dist or manifest are dirty
+        run: |
+          if ! git diff --exit-code; then
+            echo "::error::dist/ or manifest.json differ from a fresh build. Run npm run build and commit the result."
+            exit 1
+          fi
+          untracked=$(git status --porcelain --untracked-files=all -- helpers manifest.json)
+          if [ -n "$untracked" ]; then
+            echo "::error::build produced files that are not committed:"
+            echo "$untracked"
+            exit 1
+          fi
+
+      - name: Verify
+        run: npm run verify
+
+      - name: Lint agent-fetch.sh
+        run: shellcheck tools/agent-fetch.sh
+
+      - name: Unit tests
+        run: npm test

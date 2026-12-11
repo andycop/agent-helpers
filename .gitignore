@@ -1,0 +1,5 @@
+node_modules/
+# scratch space used by the unit tests; removed after each run
+.test-tmp/
+# agent-fetch.sh output when run from the repo root during local checks
+.agent-fetch/

@@ -1,0 +1,98 @@
+# Nightly: run each helper's contract test against its live site. On failure,
+# set that manifest entry to status "broken", commit, and open an issue.
+# Agents pinned to an older SHA keep the old manifest, which is intended:
+# advancing the pin is deliberate (spec section 7).
+# A passing run never clears "broken" automatically; that is a reviewed PR
+# using: node tools/build.mjs --clear-broken <domain>
+# Untested until the repository has a remote (see README). If the default
+# branch is protected, the push step needs a bot identity allowed to push, or
+# it should open a PR instead.
+name: contract
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: contract
+  cancel-in-progress: false
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install (lockfile only)
+        run: npm ci
+
+      - name: Install the Chromium build that matches playwright-core
+        run: npx playwright-core install --with-deps chromium
+
+      - name: Run contract tests, one helper at a time
+        id: run
+        run: |
+          set +e
+          failed=""
+          for t in helpers/*/contract.test.mjs; do
+            domain=$(basename "$(dirname "$t")")
+            if ! node --test "$t"; then
+              failed="$failed $domain"
+            fi
+          done
+          failed=${failed# }
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          if [ -n "$failed" ]; then echo "::error::contract failures: $failed"; fi
+
+      - name: Mark failing helpers broken and commit
+        if: steps.run.outputs.failed != ''
+        env:
+          FAILED: ${{ steps.run.outputs.failed }}
+        run: |
+          for domain in $FAILED; do
+            node tools/build.mjs --mark-broken "$domain"
+          done
+          node tools/verify.mjs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          if git diff --cached --quiet; then
+            echo "already marked broken, nothing to commit"
+          else
+            git commit -m "manifest: mark broken after nightly contract failure: $FAILED"
+            git push
+          fi
+
+      - name: Open an issue per failing helper (skips if one is already open)
+        if: steps.run.outputs.failed != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED: ${{ steps.run.outputs.failed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          for domain in $FAILED; do
+            title="Contract test failed: $domain"
+            existing=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq 'length')
+            if [ "$existing" != "0" ]; then
+              echo "issue already open for $domain"
+              continue
+            fi
+            gh issue create --title "$title" --body "The nightly contract test for helpers/$domain failed and its manifest entry is now status broken, so agents on a SHA at or after that commit skip it.
+
+          Run: $RUN_URL
+
+          Fix the helper, then clear the flag in a reviewed PR with node tools/build.mjs --clear-broken $domain."
+          done
+
+      - name: Fail the job when any contract failed
+        if: steps.run.outputs.failed != ''
+        run: exit 1

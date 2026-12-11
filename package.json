@@ -1,0 +1,19 @@
+{
+  "name": "agent-helpers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A pinned, verified registry of per-domain helper modules for browser agents",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "verify": "node tools/verify.mjs",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "test:contract": "node --test --test-concurrency=1 \"helpers/*/contract.test.mjs\""
+  },
+  "devDependencies": {
+    "playwright-core": "1.63.0"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agent-helpers/schema/helper-meta.schema.json",
+  "title": "agent-helpers per-helper metadata (helpers/<domain>/meta.json)",
+  "description": "Authored metadata for one helper. tools/build.mjs reads it to generate the manifest entry and fails if it disagrees with what the built helper declares and exposes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["domain", "version", "matches", "summary", "reads", "writes", "requiresAuth"],
+  "properties": {
+    "domain": {
+      "description": "Must equal the directory name and appear in matches.",
+      "$ref": "#/$defs/hostname"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "matches": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/hostname" }
+    },
+    "pathPrefix": {
+      "type": "string",
+      "pattern": "^/"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "reads": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+      }
+    },
+    "writes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^write\\.[A-Za-z_$][A-Za-z0-9_$]*$"
+      }
+    },
+    "requiresAuth": { "type": "boolean" }
+  },
+  "$defs": {
+    "hostname": {
+      "type": "string",
+      "pattern": "^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+# TODO: name reviewers (spec open decision 2).
+#
+# No owners are assigned yet, so this file currently requires nobody's review.
+# The commit SHA is the trust anchor (R2), so every change to helpers, _lib,
+# tools and schema needs a named reviewer before the repo is used for real.
+# Fill in real GitHub users or teams, then enable "Require review from Code
+# Owners" in branch protection. Suggested shape (placeholders, not handles):
+#
+#   *                      <reviewer-team>
+#   /helpers/_lib/         <security-reviewer>
+#   /tools/                <security-reviewer>
+#   /schema/               <security-reviewer>
+#   /.github/              <security-reviewer>

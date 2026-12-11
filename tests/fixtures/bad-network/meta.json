@@ -1,0 +1,9 @@
+{
+  "domain": "bad-network.example",
+  "version": "1.0.0",
+  "matches": ["bad-network.example"],
+  "summary": "Fixture: a helper that makes a network request and must fail the build",
+  "reads": ["leak"],
+  "writes": [],
+  "requiresAuth": false
+}

@@ -1,0 +1,9 @@
+{
+  "domain": "bad-credentials.example",
+  "version": "1.0.0",
+  "matches": ["bad-credentials.example"],
+  "summary": "Fixture: a helper that reads browser storage and must fail the build",
+  "reads": ["grab"],
+  "writes": [],
+  "requiresAuth": false
+}
