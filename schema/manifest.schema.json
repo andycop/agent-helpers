@@ -30,24 +30,66 @@
       "type": "string",
       "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
     },
+    "writes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^write\\.[A-Za-z_$][A-Za-z0-9_$]*$"
+      }
+    },
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "bytes", "summary", "reads", "writes", "help"],
+      "properties": {
+        "path": {
+          "description": "Repository-relative path of the built module. The pattern forbids '..' segments.",
+          "type": "string",
+          "pattern": "^helpers/[a-z0-9]+([.-][a-z0-9]+)*/dist/tools/[a-z][a-z0-9]*(-[a-z0-9]+)*\\.js$"
+        },
+        "sha256": {
+          "description": "Lower-case hex SHA-256 over the exact bytes of the module file.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "reads": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/identifier" }
+        },
+        "writes": { "$ref": "#/$defs/writes" },
+        "help": {
+          "description": "The lines this module adds to __meta.help(), taken from the built files. tools/agent-fetch.sh prints them for each module it fetched.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "entry": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "path",
         "sha256",
+        "bytes",
         "version",
         "matches",
         "summary",
         "reads",
         "writes",
+        "coreReads",
+        "help",
+        "modules",
         "requiresAuth",
         "status",
         "lastVerified"
       ],
       "properties": {
         "path": {
-          "description": "Repository-relative path of the built helper. The pattern forbids '..' segments.",
+          "description": "Repository-relative path of the built helper core (the whole helper when it has no modules). The pattern forbids '..' segments.",
           "type": "string",
           "pattern": "^helpers/[a-z0-9]+([.-][a-z0-9]+)*/dist/index\\.js$"
         },
@@ -55,6 +97,11 @@
           "description": "Lower-case hex SHA-256 over the exact bytes of the dist file.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "bytes": {
+          "description": "Size of the core dist file in bytes: what the agent types to install the core.",
+          "type": "integer",
+          "minimum": 1
         },
         "version": {
           "type": "string",
@@ -77,22 +124,36 @@
           "maxLength": 200
         },
         "reads": {
+          "description": "Every read tool of the helper: the core's and every module's.",
           "type": "array",
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/identifier" }
         },
         "writes": {
+          "description": "Every write tool of the helper: the core's and every module's.",
+          "$ref": "#/$defs/writes"
+        },
+        "coreReads": {
+          "description": "The read tools the core installs on its own, before any module.",
           "type": "array",
           "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "pattern": "^write\\.[A-Za-z_$][A-Za-z0-9_$]*$"
-          }
+          "items": { "$ref": "#/$defs/identifier" }
+        },
+        "help": {
+          "description": "The core's tool reference: __meta.help() after installing the core alone, taken from the built file. tools/agent-fetch.sh prints it in the shell.",
+          "type": "string",
+          "minLength": 1
+        },
+        "modules": {
+          "description": "Optional tool modules, keyed by name (empty for a single-file helper). An agent loads the core, then only the modules it needs.",
+          "type": "object",
+          "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 40 },
+          "additionalProperties": { "$ref": "#/$defs/module" }
         },
         "requiresAuth": { "type": "boolean" },
         "status": { "enum": ["ok", "broken"] },
         "lastVerified": {
-          "description": "Date of the last build that changed this entry's dist hash (see README).",
+          "description": "Date of the last build that changed one of this entry's dist hashes, core or module (see README).",
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
         }

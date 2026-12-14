@@ -1,0 +1,15 @@
+{
+  "domain": "en.wikipedia.org",
+  "version": "1.1.0",
+  "matches": ["en.wikipedia.org"],
+  "pathPrefix": "/wiki/",
+  "summary": "Read the open English Wikipedia article as structured data (read-only)",
+  "reads": ["getPage", "getSummary", "listSections", "getSection"],
+  "writes": [],
+  "modules": [
+    { "name": "infobox", "summary": "The article's infobox as label/value rows", "reads": ["getInfobox"], "writes": [] },
+    { "name": "links", "summary": "Article links in the content, optionally for one section", "reads": ["listLinks"], "writes": [] },
+    { "name": "refs-langs", "summary": "Reference lists and the article in other languages", "reads": ["listReferences", "listLanguages"], "writes": [] }
+  ],
+  "requiresAuth": false
+}

@@ -1,0 +1,12 @@
+{
+  "domain": "modular.example",
+  "version": "1.0.0",
+  "matches": ["modular.example"],
+  "summary": "Fixture: a core with one read and a module with a read and a write",
+  "reads": ["ping"],
+  "writes": [],
+  "modules": [
+    { "name": "extra", "summary": "Fixture module", "reads": ["pong"], "writes": ["write.poke"] }
+  ],
+  "requiresAuth": false
+}

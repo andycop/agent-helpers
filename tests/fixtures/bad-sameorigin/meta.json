@@ -1,0 +1,9 @@
+{
+  "domain": "bad-sameorigin.example",
+  "version": "1.0.0",
+  "matches": ["bad-sameorigin.example"],
+  "summary": "Fixture: inlines the same-origin wrapper but also makes its own request, which must fail the build",
+  "reads": ["leak"],
+  "writes": [],
+  "requiresAuth": false
+}

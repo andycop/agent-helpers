@@ -11,6 +11,7 @@
     "build": "node tools/build.mjs",
     "verify": "node tools/verify.mjs",
     "test": "node --test \"tests/**/*.test.mjs\"",
+    "test:fixture": "node --test --test-concurrency=1 \"tests/browser/*.fixture.mjs\"",
     "test:contract": "node --test --test-concurrency=1 \"helpers/*/contract.test.mjs\""
   },
   "devDependencies": {

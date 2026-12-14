@@ -4,7 +4,7 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { REPO_ROOT, makeContext, plain, runDist } from "../tools/lib.mjs";
+import { REPO_ROOT, helperDomains, makeContext, plain, runDist } from "../tools/lib.mjs";
 
 export { REPO_ROOT, makeContext, plain, runDist };
 export const DOMAIN = "cgamanagement.co.uk";
@@ -19,7 +19,8 @@ export function readManifest(root = REPO_ROOT) {
   return JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
 }
 
-// Copy the parts of the repo that build/verify read into a scratch root.
+// Copy the parts of the repo that build/verify read into a scratch root,
+// with every helper (the manifest lists them all).
 export function scratchRepo(t, { withBuilt = true } = {}) {
   const base = join(REPO_ROOT, ".test-tmp");
   mkdirSync(base, { recursive: true });
@@ -27,13 +28,13 @@ export function scratchRepo(t, { withBuilt = true } = {}) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   cpSync(join(REPO_ROOT, "schema"), join(root, "schema"), { recursive: true });
   cpSync(join(REPO_ROOT, "helpers", "_lib"), join(root, "helpers", "_lib"), { recursive: true });
-  const h = join(root, "helpers", DOMAIN);
-  cpSync(join(REPO_ROOT, "helpers", DOMAIN, "src"), join(h, "src"), { recursive: true });
-  cpSync(join(REPO_ROOT, "helpers", DOMAIN, "meta.json"), join(h, "meta.json"));
-  if (withBuilt) {
-    cpSync(join(REPO_ROOT, "helpers", DOMAIN, "dist"), join(h, "dist"), { recursive: true });
-    cpSync(join(REPO_ROOT, "manifest.json"), join(root, "manifest.json"));
+  for (const domain of helperDomains(REPO_ROOT)) {
+    const h = join(root, "helpers", domain);
+    cpSync(join(REPO_ROOT, "helpers", domain, "src"), join(h, "src"), { recursive: true });
+    cpSync(join(REPO_ROOT, "helpers", domain, "meta.json"), join(h, "meta.json"));
+    if (withBuilt) cpSync(join(REPO_ROOT, "helpers", domain, "dist"), join(h, "dist"), { recursive: true });
   }
+  if (withBuilt) cpSync(join(REPO_ROOT, "manifest.json"), join(root, "manifest.json"));
   return root;
 }
 

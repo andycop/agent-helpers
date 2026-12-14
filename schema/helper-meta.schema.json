@@ -46,9 +46,43 @@
         "pattern": "^write\\.[A-Za-z_$][A-Za-z0-9_$]*$"
       }
     },
-    "requiresAuth": { "type": "boolean" }
+    "requiresAuth": { "type": "boolean" },
+    "maxDistBytes": {
+      "description": "Optional size budget in bytes for each built dist file of the helper (the core and every module, each on its own). The build and verify fail when any file is larger. Not copied to the manifest.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "modules": {
+      "description": "Optional tool modules, in load order. Each is built from src/tools/<name>.js to dist/tools/<name>.js. With modules, reads and writes above are the core's own tools (src/index.js); the manifest's reads and writes are the union.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/module" }
+    }
   },
   "$defs": {
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "summary", "reads", "writes"],
+      "properties": {
+        "name": {
+          "description": "Lower-case letters and digits, dash-separated. \"core\" is reserved for the core.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 40
+        },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "reads": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$" }
+        },
+        "writes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^write\\.[A-Za-z_$][A-Za-z0-9_$]*$" }
+        }
+      }
+    },
     "hostname": {
       "type": "string",
       "pattern": "^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"

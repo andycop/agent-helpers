@@ -1,6 +1,6 @@
 // _lib/dom.js utilities, loaded on their own into a vm context. These cover
-// the parts that do not need a real DOM; byRole and settle are exercised
-// against a real page only once a helper uses them.
+// the parts that do not need a real DOM; tests/browser/dom.fixture.mjs runs
+// byRole, accName, waitFor and settle against a real page (npm run test:fixture).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -75,4 +75,16 @@ test("roleOf and accName on minimal element stand-ins", () => {
   assert.equal(dom.accName(el("BUTTON", { "aria-label": "Close dialog" }, "X")), "Close dialog");
   assert.equal(dom.accName(el("BUTTON", {}, "  Save   now ")), "Save now");
   assert.equal(dom.accName(el("INPUT", { type: "text", placeholder: "Search" })), "Search");
+});
+
+test("allByRole name matching: a RegExp from another realm works, and a g flag does not skip matches", () => {
+  const dom = loadDom();
+  const el = (text) => ({ nodeType: 1, tagName: "BUTTON", textContent: text, getAttribute: () => null, hasAttribute: () => false, closest: () => null });
+  const root = { querySelectorAll: () => [el("Save"), el("Save draft"), el("Cancel"), el("Save")] };
+  // This regex is created in the test's realm, not the vm context's.
+  assert.equal(dom.allByRole("button", /^save/i, { within: root, includeHidden: true }).length, 3);
+  const g = /^save/gi;
+  assert.equal(dom.allByRole("button", g, { within: root, includeHidden: true }).length, 3);
+  assert.equal(dom.allByRole("button", g, { within: root, includeHidden: true }).length, 3, "same result on reuse");
+  assert.equal(dom.allByRole("button", "save", { within: root, includeHidden: true }).length, 2);
 });

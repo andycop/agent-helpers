@@ -1,5 +1,6 @@
 # PR gate: the committed dist/ and manifest.json must be exactly what the build
-# produces from src + _lib + meta.json, hashes must match, and unit tests pass.
+# produces from src + _lib + meta.json, hashes must match, and the unit and
+# offline fixture tests pass.
 # Untested until the repository has a remote (see README).
 name: build
 
@@ -48,3 +49,11 @@ jobs:
 
       - name: Unit tests
         run: npm test
+
+      # Offline browser tests: built dists against hand-written HTML fixtures
+      # in headless Chromium, every request answered locally or aborted.
+      - name: Install the Chromium build that matches playwright-core
+        run: npx playwright-core install --with-deps chromium
+
+      - name: Fixture tests (offline browser)
+        run: npm run test:fixture

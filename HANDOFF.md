@@ -1,0 +1,137 @@
+# Handoff: agent-helpers proof of concept
+
+State as of 2026-12-14. Read this first when picking the work up again.
+
+Spec: "agent-helpers - a pinned, verified helper registry for browser agents"
+(Outline, CGA). This repo is a proof of concept with no plan to go public as a
+product. The GitHub repo `andycop/agent-helpers` is currently public
+visibility because pinned fetches from raw.githubusercontent.com need it.
+
+## What this is
+
+A registry of small JavaScript helpers that a browser agent (Claude in Chrome)
+injects into a page so it can read the site through named tools instead of
+screenshots, page inspection and mouse or keyboard emulation. The working
+model is a person and an agent side by side: Claude Desktop on half the
+screen, the browser on the other half, either one driving. Helpers serve one
+person's question at human scale. They are not for bulk extraction.
+
+Success bar for any helper: fewer round trips and tokens for a real task than
+improvising without it, setup included.
+
+## What exists
+
+| Helper | Version | Shape | Notes |
+|---|---|---|---|
+| `cgamanagement.co.uk` (Ideas Canvas) | 1.0.0 | one file, 16.7 KB | Wraps the page's own `window.ideas` API. Has `write.*` tools. Dist changed since 1.0.0 without a version bump. |
+| `en.wikipedia.org` | 1.1.0 | core 21.4 KB + 3 modules | Parses pages. Predates the size and paging rules. |
+| `find-and-update.company-information.service.gov.uk` | 1.1.1 | core 8.9 KB + company, people, network | Reads same-origin pages without navigating. `mapNetwork` is the flagship tool. |
+| `www.gov.uk` | 2.0.0 | one file, 8,965 bytes | Reads the public Content API. 35 bytes under the limit. |
+
+Also in the tree:
+
+- `tools/`: `build.mjs` (inlines `_lib` files, strips comments, lints,
+  enforces `maxDistBytes`, writes `manifest.json`), `verify.mjs`,
+  `agent-fetch.sh` (pinned fetch, sha256 check, prints tool reference).
+- `helpers/_lib/`: `guard.js`, `dom.js`, `sameorigin.js` (HTML or JSON),
+  `register.js`, `module.js`.
+- `skill/agent-helpers/`: the skill that teaches an agent to use and build
+  helpers. `SKILL.md`, `references/using.md`, `references/building.md`,
+  `scripts/agent-fetch.sh` (must stay identical to `tools/agent-fetch.sh`),
+  `snippets/install.js`, `restore.js`, `clear.js`, and `pin.env`.
+- Tests: 140 unit (`npm test`), 51 offline browser (`npm run test:fixture`),
+  plus a live `contract.test.mjs` per helper.
+
+## Verified, and not
+
+Verified by re-running on 2026-12-13: build, verify, unit tests, fixture
+tests, all green.
+
+Not verified:
+
+- Companies House live contract test since `sameorigin.js` changed: only 4 of
+  its tests were re-run.
+- Wikipedia and Ideas Canvas live contract tests: not re-run since their
+  first build.
+- The GOV.UK helper in Claude in Chrome. GOV.UK's Content-Security-Policy has
+  no `unsafe-eval`, and the install snippet uses eval. Measured in Playwright
+  only.
+- GitHub workflows beyond the first build run. `contract.yml` is disabled.
+
+## Measurements
+
+- Companies House, mapping a company's network (09061327): by hand about 12
+  round trips and incomplete; helper about 5 round trips, complete, about 8
+  seconds. First install about 3,800 tokens; restore after navigation about
+  230 tokens.
+- GOV.UK, three-page task: by hand 30 round trips; page-parsing helper 32;
+  Content API helper 29, complete first time. By hand is still cheaper for a
+  single page.
+- Skill use-test: a fresh agent with only the skill answered a Companies
+  House question correctly in about 2 minutes.
+
+## Decisions made by Andy
+
+- Scope is AI alongside a person, not data extraction. Background tabs are
+  fine if the person keeps focus.
+- No compression or identifier renaming of helper code: it makes the code
+  ambiguous and so insecure. Whitespace and comment stripping only.
+- Public, documented site APIs should be used and are preferred over parsing
+  pages (2026-12-11). Private or reverse-engineered endpoints stay banned.
+  Same-origin and no-key limits are Claude's reading, not Andy's words.
+- No leaky controls (2026-12-13). A guardrail the agent can bypass erodes
+  trust, so do not build in-page enforcement of write confirmation. "Ask
+  before any `write.*` call" is agent conduct, not a control. Write control
+  is not a current priority.
+- BBC News was refused under the terms check: its `robots.txt` rules out
+  agentic AI and automated extraction.
+
+## Things learned the hard way
+
+- Everything injected is typed by the model: about 1 token per 3.5 bytes.
+  Size is the main cost, hence modules and the session cache.
+- Injected globals are lost on navigation; `sessionStorage` survives
+  same-origin navigation, which is what `restore.js` uses.
+- Printable `\uXXXX` escapes are decoded to literal characters on the way
+  through the tool channel, which breaks hashes. Build such characters with
+  `String.fromCharCode`.
+- The Chrome JavaScript tool truncates output near 1,000 characters (paging
+  limit is 950) and can block output that looks like cookie or query string
+  data, including a helper's `help()` text. The fetch script now prints the
+  tool reference instead.
+- Focus and visibility signals in agent tabs are unreliable.
+
+## Open items
+
+Decisions waiting on Andy:
+
+1. Push this work and move `skill/agent-helpers/pin.env` to the new commit.
+   Until then the skill only finds the Ideas Canvas helper unless
+   `AGENT_HELPERS_BASE_URL` points at a local copy. Do not change `pin.env`
+   without Andy.
+2. Whether the repo goes back to private (pinned fetch would then need
+   another route).
+3. Bump the `cgamanagement.co.uk` version.
+4. Whether `dist` should be made more readable.
+5. `maxDistBytes` stays at 9000 per file unless Andy agrees otherwise.
+
+Work candidates, in suggested order:
+
+1. Try the GOV.UK helper in Claude in Chrome (the eval question above).
+2. Rebuild Wikipedia on MediaWiki's API; apply the 9 KB limit and 950
+   character paging.
+3. One README line marking which rules are enforced by code (pinning, hash
+   check, same-origin reads without cookies, network lint) and which rely on
+   the agent (asking before writes).
+4. Look at WebMCP (W3C draft, human-in-the-loop page tools) as the end state
+   where a site offers the tools itself.
+5. Re-run the full live contract tests.
+
+## How to check the tree
+
+```
+npm run build && npm run verify && npm test && npm run test:fixture
+```
+
+Writing rule for this repo and its owner: no em-dash or en-dash characters
+anywhere.

@@ -9,25 +9,28 @@
 //   node tools/build.mjs --root <dir>          operate on another checkout (tests)
 //
 // Reproducibility: rebuilding with unchanged inputs leaves every file
-// byte-identical. lastVerified is carried forward while an entry's sha256 is
-// unchanged, generatedAt is carried forward while the rest of the manifest is
-// unchanged, and an existing status "broken" is always preserved unless
+// byte-identical. lastVerified is carried forward while an entry's hashes
+// (core and modules) are unchanged, generatedAt is carried forward while the
+// rest of the manifest is unchanged, and an existing status "broken" is always preserved unless
 // --clear-broken names that entry. SOURCE_DATE_EPOCH pins the clock.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   BuildError,
   REPO_ROOT,
-  buildDist,
+  buildHelper,
   canonicalJSON,
   checkMetaAgainstDist,
   distRelPath,
   entryFromMeta,
   helperDomains,
+  helpTexts,
   loadMeta,
   loadSchema,
+  moduleFilesOnDisk,
+  moduleNames,
   nowParts,
   validateSchema
 } from "./lib.mjs";
@@ -78,19 +81,37 @@ export function build(opts) {
   const log = [];
   for (const domain of domains) {
     const meta = loadMeta(root, domain);
-    const dist = buildDist(root, domain);
-    checkMetaAgainstDist(root, domain, meta, dist);
-    const distBytes = Buffer.from(dist, "utf8");
-    const wrote = writeIfChanged(join(root, distRelPath(domain)), dist);
+    const files = buildHelper(root, domain, meta);
+    checkMetaAgainstDist(root, domain, meta, files);
+    const distBytes = Buffer.from(files.core, "utf8");
+    let wrote = writeIfChanged(join(root, distRelPath(domain)), files.core);
+    const moduleBytes = {};
+    for (const [name, text] of Object.entries(files.modules)) {
+      moduleBytes[name] = Buffer.from(text, "utf8");
+      wrote = writeIfChanged(join(root, distRelPath(domain, name)), text) || wrote;
+    }
+    // A module dist whose module is no longer declared is removed, so the
+    // dist directory never holds a file the manifest does not vouch for.
+    for (const stale of moduleFilesOnDisk(root, domain, "dist")) {
+      if (!moduleNames(meta).includes(stale)) {
+        rmSync(join(root, distRelPath(domain, stale)));
+        wrote = true;
+      }
+    }
+    const toolsDir = join(root, "helpers", domain, "dist", "tools");
+    if (existsSync(toolsDir) && !readdirSync(toolsDir).length) rmdirSync(toolsDir);
 
-    const entry = entryFromMeta(meta, distBytes);
+    const entry = entryFromMeta(meta, distBytes, moduleBytes, helpTexts(domain, meta, files));
     const old = oldHelpers[domain];
-    entry.lastVerified = old && old.sha256 === entry.sha256 && old.lastVerified ? old.lastVerified : date;
+    // Carried forward while no file of the helper (core or module) changed.
+    const hashes = (e) => JSON.stringify([e.sha256, Object.entries(e.modules || {}).map(([n, m]) => [n, m.sha256]).sort()]);
+    entry.lastVerified = old && hashes(old) === hashes(entry) && old.lastVerified ? old.lastVerified : date;
     entry.status = old && old.status === "broken" ? "broken" : "ok";
     if (markBroken.includes(domain)) entry.status = "broken";
     if (clearBroken.includes(domain)) entry.status = "ok";
     helpers[domain] = entry;
     log.push(`  ${domain}  ${entry.version}  sha256 ${entry.sha256}  ${distBytes.length} bytes  status ${entry.status}${wrote ? "  (dist written)" : ""}`);
+    for (const [name, m] of Object.entries(entry.modules)) log.push(`    module ${name}  sha256 ${m.sha256}  ${m.bytes} bytes`);
   }
 
   const body = { schemaVersion: 1, helpers };

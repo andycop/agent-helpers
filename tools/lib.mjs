@@ -7,12 +7,23 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { StripError, stripJs } from "./strip.mjs";
+
+export { stripJs };
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-// The exact marker from the spec skeleton (section 5). It must appear once.
+// The inline marker from the spec skeleton (section 5). It must appear once,
+// and it names the _lib files the helper needs, which are inlined in the
+// order given. The spec's own wording, which inlines both, is:
 export const MARKER = "/* _lib/guard.js and _lib/dom.js are inlined here by the build */";
-export const LIB_FILES = ["guard.js", "dom.js"];
+// A helper that needs only the guard writes:
+//   /* _lib/guard.js is inlined here by the build */
+// guard.js is always required in a core (R4, R10); a core that has modules
+// also names _lib/register.js. A module (src/tools/<name>.js) writes:
+//   /* _lib/module.js is inlined here by the build */
+export const MARKER_RE = /\/\* (_lib\/[a-z0-9_-]+\.js(?:(?:, | and )_lib\/[a-z0-9_-]+\.js)*) (?:is|are) inlined here by the build \*\//g;
+export const LIB_FILES = ["guard.js", "dom.js", "sameorigin.js", "register.js", "module.js"];
 
 export class BuildError extends Error {}
 
@@ -35,15 +46,18 @@ export function readText(path) {
 // review (CODEOWNERS) is the real control, because string building such as
 // window["fe" + "tch"] is not caught by any pattern list.
 //
-// There is no allowlist. R5 permits a same-origin request wrapper, but no
-// helper needs one yet, so none exists. Adding one must be an explicit,
-// reviewed change here (for example an exemption keyed to one file in _lib),
-// never a comment-based opt-out inside a helper.
+// One explicit allowlist (LINT_ALLOW below): R5 permits "an allowlisted
+// same-origin wrapper", and that wrapper is helpers/_lib/sameorigin.js. Only
+// that exact file may use the network identifier, and only that one rule is
+// lifted for it. A helper's own src that uses the same identifier still fails.
+// Any change to the allowlist is a reviewed change here, never a comment-based
+// opt-out inside a helper.
 // ---------------------------------------------------------------------------
 
 export const LINT_RULES = [
   // R5: no network or code loading
-  { rule: "R5", re: /\bfetch\b/, why: "fetch (network access)" },
+  // (?!-): the hyphenated word "fetch-failed", a result reason, is not a use.
+  { rule: "R5", key: "fetch", re: /\bfetch\b(?!-)/, why: "fetch (network access)" },
   { rule: "R5", re: /\bXMLHttpRequest\b/, why: "XMLHttpRequest (network access)" },
   { rule: "R5", re: /\bWebSocket\b/, why: "WebSocket (network access)" },
   { rule: "R5", re: /\bEventSource\b/, why: "EventSource (network access)" },
@@ -67,16 +81,52 @@ export const LINT_RULES = [
   { rule: "R6", re: /navigator\s*\.\s*credentials\b/, why: "navigator.credentials" }
 ];
 
-// Returns a list of { file, line, rule, why, text } findings.
+// The allowlist: repository-relative file path -> rule keys lifted for that
+// file alone. Keep it this narrow.
+export const LINT_ALLOW = Object.freeze({
+  "helpers/_lib/sameorigin.js": Object.freeze(["fetch"])
+});
+
+function allowed(file, rule) {
+  const keys = Object.prototype.hasOwnProperty.call(LINT_ALLOW, file) ? LINT_ALLOW[file] : null;
+  return !!(keys && rule.key && keys.includes(rule.key));
+}
+
+// Returns a list of { file, line, rule, why, text } findings. `file` is the
+// repository-relative path; it selects the allowlist entry, if any.
 export function lint(source, file) {
   const findings = [];
   const lines = source.split("\n");
   lines.forEach((text, i) => {
     for (const r of LINT_RULES) {
-      if (r.re.test(text)) findings.push({ file, line: i + 1, rule: r.rule, why: r.why, text: text.trim().slice(0, 120) });
+      if (r.re.test(text) && !allowed(file, r)) findings.push({ file, line: i + 1, rule: r.rule, key: r.key, why: r.why, text: text.trim().slice(0, 120) });
     }
   });
   return findings;
+}
+
+// The dist is linted again after inlining and stripping. The allowlisted lib
+// text is part of the dist, so its allowed identifier shows up there too. A
+// dist finding for an allowlisted rule is excused only while the dist holds
+// no more occurrences of that rule's pattern than the allowlisted lib files
+// themselves do (counted on their stripped text). The authored inputs were
+// already linted file by file, so this only stops the allowance from
+// covering anything beyond the lib's own uses.
+const count = (re, text) => (text.match(new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g")) || []).length;
+
+export function lintDist(dist, distFile, libs) {
+  const allowedCount = new Map();
+  for (const { file, text } of libs) {
+    const stripped = stripJs(text);
+    for (const r of LINT_RULES) {
+      if (allowed(file, r)) allowedCount.set(r.key, (allowedCount.get(r.key) || 0) + count(r.re, stripped));
+    }
+  }
+  const excused = new Set();
+  for (const r of LINT_RULES) {
+    if (r.key && allowedCount.has(r.key) && count(r.re, dist) <= allowedCount.get(r.key)) excused.add(r.key);
+  }
+  return lint(dist, distFile).filter((f) => !(f.key && excused.has(f.key)));
 }
 
 export function formatFindings(findings) {
@@ -88,8 +138,16 @@ export function formatFindings(findings) {
 // and no top-level await. Compiles without running.
 // ---------------------------------------------------------------------------
 
+// The one-line header comment the build puts at the top of every dist.
+export const HEADER_RE = /^\/\* [^\n]*?\*\/\n/;
+
+export function distHeader(domain, version, module) {
+  const what = module ? `${domain} ${version} module ${module}` : `${domain} ${version}`;
+  return `/* agent-helpers ${what}: generated by tools/build.mjs from src and _lib, do not edit */\n`;
+}
+
 export function checkShape(dist, file) {
-  const body = dist.trim();
+  const body = dist.replace(HEADER_RE, "").trim();
   if (!/^\(function\s*\(\s*\)\s*\{/.test(body)) throw new BuildError(`${file}: must start with "(function () {" (single IIFE, spec section 5)`);
   if (!/\}\s*\)\s*\(\s*\)\s*;?$/.test(body)) throw new BuildError(`${file}: must end with "})()" (single IIFE, spec section 5)`);
   // Wrapping in parentheses forces a single expression: "(a; b)" and any
@@ -112,7 +170,7 @@ export function checkShape(dist, file) {
 const ANNOTATIONS = new Set(["$schema", "$id", "title", "description", "$comment", "$defs", "examples", "default"]);
 const SUPPORTED = new Set([
   "type", "properties", "required", "additionalProperties", "propertyNames", "items",
-  "enum", "const", "pattern", "minLength", "maxLength", "minItems", "uniqueItems", "$ref"
+  "enum", "const", "pattern", "minLength", "maxLength", "minItems", "uniqueItems", "minimum", "$ref"
 ]);
 
 function typeOf(v) {
@@ -148,6 +206,7 @@ export function validateSchema(value, schema, root = schema, at = "$") {
     if (schema.minLength !== undefined && [...value].length < schema.minLength) errors.push(`${at}: shorter than ${schema.minLength}`);
     if (schema.maxLength !== undefined && [...value].length > schema.maxLength) errors.push(`${at}: longer than ${schema.maxLength}`);
   }
+  if ((t === "integer" || t === "number") && schema.minimum !== undefined && value < schema.minimum) errors.push(`${at}: less than ${schema.minimum}`);
   if (t === "array") {
     if (schema.minItems !== undefined && value.length < schema.minItems) errors.push(`${at}: needs at least ${schema.minItems} item(s)`);
     if (schema.uniqueItems) {
@@ -193,6 +252,14 @@ export function canonicalJSON(v) {
 
 // ---------------------------------------------------------------------------
 // Helpers on disk
+//
+// A helper is either one file (src/index.js -> dist/index.js) or a core plus
+// named tool modules: src/index.js is the core and src/tools/<name>.js are
+// the modules, built to dist/index.js and dist/tools/<name>.js. meta.json
+// declares the modules (name, summary, reads, writes); its own reads and
+// writes are the core's. Every rule that applies to a dist (lint, shape,
+// template safety, printable escapes, maxDistBytes) applies to each file on
+// its own, because each is typed into the page on its own.
 // ---------------------------------------------------------------------------
 
 export function helperDomains(root) {
@@ -203,38 +270,149 @@ export function helperDomains(root) {
     .sort();
 }
 
-export function distRelPath(domain) {
-  return `helpers/${domain}/dist/index.js`;
+// The unit name the agent-side snippets use for a core. No module may take it.
+export const CORE_UNIT = "core";
+export const MODULE_NAME_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+export function distRelPath(domain, module) {
+  return module ? `helpers/${domain}/dist/tools/${module}.js` : `helpers/${domain}/dist/index.js`;
 }
 
-// Build one helper's dist text from src + _lib. Pure: does not write.
-export function buildDist(root, domain) {
-  const srcFile = `helpers/${domain}/src/index.js`;
+export function srcRelPath(domain, module) {
+  return module ? `helpers/${domain}/src/tools/${module}.js` : `helpers/${domain}/src/index.js`;
+}
+
+// The module names a helper declares, in meta.json order.
+export function moduleNames(meta) {
+  return (meta.modules || []).map((m) => m.name);
+}
+
+// Module files present on disk under src/tools or dist/tools (names, sorted).
+export function moduleFilesOnDisk(root, domain, where) {
+  const dir = join(root, "helpers", domain, where, "tools");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3)).sort();
+}
+
+// Which _lib files a marker asks for, and where the marker is. A core must
+// inline _lib/guard.js (R4, R10). A module must inline _lib/module.js (its
+// own host assertion and the core lookup) and must not inline the core-only
+// files guard.js and register.js.
+export function parseMarker(src, srcFile, kind = "core") {
+  const hits = [...src.matchAll(MARKER_RE)];
+  if (hits.length !== 1) {
+    throw new BuildError(`${srcFile}: the inline marker must appear exactly once (found ${hits.length}), for example:\n  ${kind === "module" ? "/* _lib/module.js is inlined here by the build */" : MARKER}`);
+  }
+  const files = hits[0][1].split(/, | and /).map((f) => f.replace(/^_lib\//, ""));
+  for (const f of files) {
+    if (!LIB_FILES.includes(f)) throw new BuildError(`${srcFile}: the marker names _lib/${f}, which is not one of ${LIB_FILES.map((x) => "_lib/" + x).join(", ")}`);
+  }
+  if (new Set(files).size !== files.length) throw new BuildError(`${srcFile}: the marker names a _lib file twice`);
+  if (kind === "module") {
+    if (!files.includes("module.js")) throw new BuildError(`${srcFile}: a module's marker must include _lib/module.js (R4 for every injected file)`);
+    for (const f of ["guard.js", "register.js"]) if (files.includes(f)) throw new BuildError(`${srcFile}: a module must not inline _lib/${f}; it is core-only`);
+  } else {
+    if (!files.includes("guard.js")) throw new BuildError(`${srcFile}: the marker must include _lib/guard.js (R4, R10)`);
+    if (files.includes("module.js")) throw new BuildError(`${srcFile}: a core must not inline _lib/module.js; it is for src/tools/<module>.js`);
+  }
+  return { files, index: hits[0].index, length: hits[0][0].length };
+}
+
+// Agents wrap each dist in a String.raw template literal to hash-check their
+// own transcription before evaluating it, so a backtick or "${" anywhere in
+// the dist would end or interpolate that literal.
+export function checkTemplateSafe(dist, file) {
+  const lines = dist.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const col = lines[i].search(/`|\$\{/);
+    if (col !== -1) {
+      throw new BuildError(
+        `${file}:${i + 1}: the dist contains a backtick or "\${" (column ${col + 1}). Agents wrap the dist in a String.raw template ` +
+          `literal to hash-check it, so neither may appear anywhere in it. Use quoted strings and + concatenation in src, ` +
+          `or build the character at run time (for example String.fromCharCode(96) for a backtick, "$" + "{" for the other).\n      ${lines[i].trim().slice(0, 120)}`
+      );
+    }
+  }
+}
+
+// Escapes for printable characters. Measured in a real agent session: a
+// "\u" escape for a printable character is decoded to the literal character
+// somewhere between the agent and the page, so the text the agent typed no
+// longer hashes to the verified file and the in-page hash check refuses it.
+// Escapes for control characters (below U+0020, and U+007F) arrive intact and
+// stay allowed. The check also covers the "\u{...}" and "\x.." forms, which
+// spell the same characters. It looks at the raw text, strings, regexes and
+// all, and does not try to tell an escape from an escaped backslash: either
+// way the six characters are what the agent has to type.
+export const ESCAPE_RE = /\\(?:u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\}|x([0-9a-fA-F]{2}))/g;
+
+export function checkPrintableEscapes(dist, file) {
+  const lines = dist.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    for (const m of lines[i].matchAll(ESCAPE_RE)) {
+      const cp = parseInt(m[1] || m[2] || m[3], 16);
+      if (cp >= 0x20 && cp !== 0x7f) {
+        throw new BuildError(
+          `${file}:${i + 1}: the dist contains the escape ${m[0]} for a printable character (column ${m.index + 1}). Such escapes are ` +
+            `decoded to the literal character between the agent and the page, which breaks the agent's hash check of its typed copy. ` +
+            `Build the character at run time instead (for example String.fromCharCode(0x${cp.toString(16)})); escapes for control ` +
+            `characters below \\u0020 and \\u007f are fine.\n      ${lines[i].trim().slice(0, 120)}`
+        );
+      }
+    }
+  }
+}
+
+// Build one dist file (the core when module is undefined) from its src and
+// the _lib files its marker names. Pure: does not write.
+// Steps: inline the named _lib files at the marker, lint the authored inputs
+// (comments included), strip comments and blank lines, add the header line,
+// then lint the result again and check it is template-safe, free of printable
+// escapes and one IIFE.
+export function buildDist(root, domain, module) {
+  const srcFile = srcRelPath(domain, module);
   const srcPath = join(root, srcFile);
   if (!existsSync(srcPath)) throw new BuildError(`${srcFile}: missing`);
   const src = readText(srcPath);
-  const parts = src.split(MARKER);
-  if (parts.length !== 2) throw new BuildError(`${srcFile}: the inline marker must appear exactly once:\n  ${MARKER}`);
+  const marker = parseMarker(src, srcFile, module ? "module" : "core");
 
   const findings = lint(src, srcFile);
   let libText = "";
-  for (const f of LIB_FILES) {
+  const libs = [];
+  for (const f of marker.files) {
     const libFile = `helpers/_lib/${f}`;
     const text = readText(join(root, libFile));
     findings.push(...lint(text, libFile));
-    libText += `/* ---- begin inlined helpers/_lib/${f} (generated by tools/build.mjs, do not edit dist) ---- */\n`;
+    libs.push({ file: libFile, text });
     libText += text.endsWith("\n") ? text : text + "\n";
-    libText += `/* ---- end inlined helpers/_lib/${f} ---- */\n`;
   }
   if (findings.length) throw new BuildError(`lint failed (R5/R6), the build refuses these:\n${formatFindings(findings)}`);
 
-  let dist = parts[0] + libText.replace(/\n$/, "") + parts[1];
-  dist = dist.replace(/\s*$/, "\n");
-  const distFile = distRelPath(domain);
-  const distFindings = lint(dist, distFile);
+  const joined = src.slice(0, marker.index) + libText + src.slice(marker.index + marker.length);
+  let body;
+  try {
+    body = stripJs(joined);
+  } catch (e) {
+    if (e instanceof StripError) throw new BuildError(`${srcFile} (with _lib inlined): cannot strip comments: ${e.message}`);
+    throw e;
+  }
+  const version = staticConst(src, "VERSION");
+  if (typeof version !== "string") throw new BuildError(`${srcFile}: var VERSION must be a one-line JSON string literal`);
+  const dist = distHeader(domain, version, module) + body;
+  const distFile = distRelPath(domain, module);
+  const distFindings = lintDist(dist, distFile, libs);
   if (distFindings.length) throw new BuildError(`lint failed on ${distFile}:\n${formatFindings(distFindings)}`);
+  checkTemplateSafe(dist, distFile);
+  checkPrintableEscapes(dist, distFile);
   checkShape(dist, distFile);
   return dist;
+}
+
+// Every dist file of a helper: { core, modules: { name: text } }.
+export function buildHelper(root, domain, meta) {
+  const modules = {};
+  for (const name of moduleNames(meta)) modules[name] = buildDist(root, domain, name);
+  return { core: buildDist(root, domain), modules };
 }
 
 export function loadMeta(root, domain) {
@@ -251,7 +429,37 @@ export function loadMeta(root, domain) {
   if (errors.length) throw new BuildError(`${file}: fails helper-meta.schema.json:\n  ${errors.join("\n  ")}`);
   if (meta.domain !== domain) throw new BuildError(`${file}: domain "${meta.domain}" must equal the directory name "${domain}"`);
   if (!meta.matches.includes(domain)) throw new BuildError(`${file}: matches must include the domain itself`);
+
+  // Modules: unique names, not the reserved core unit name, tools that no
+  // other module or the core already declares, and exactly one src file each.
+  const names = moduleNames(meta);
+  if (new Set(names).size !== names.length) throw new BuildError(`${file}: a module name appears twice`);
+  if (names.includes(CORE_UNIT)) throw new BuildError(`${file}: "${CORE_UNIT}" is reserved for the core and cannot name a module`);
+  const owner = new Map();
+  for (const t of [...meta.reads, ...meta.writes]) owner.set(t, "the core");
+  for (const m of meta.modules || []) {
+    for (const t of [...m.reads, ...m.writes]) {
+      if (owner.has(t)) throw new BuildError(`${file}: module ${m.name} declares ${t}, which ${owner.get(t)} already declares`);
+      owner.set(t, `module ${m.name}`);
+    }
+  }
+  const onDisk = moduleFilesOnDisk(root, domain, "src");
+  for (const n of onDisk) if (!names.includes(n)) throw new BuildError(`${srcRelPath(domain, n)}: not declared in ${file} modules`);
+  for (const n of names) if (!onDisk.includes(n)) throw new BuildError(`${file}: module ${n} has no ${srcRelPath(domain, n)}`);
   return meta;
+}
+
+// The whole helper as meta.json describes it: core tools then each module's,
+// in meta.json order. This is the order __meta.reads has once every module
+// is loaded in that order.
+export function unionTools(meta) {
+  const reads = [...meta.reads];
+  const writes = [...meta.writes];
+  for (const m of meta.modules || []) {
+    reads.push(...m.reads);
+    writes.push(...m.writes);
+  }
+  return { reads, writes };
 }
 
 // ---------------------------------------------------------------------------
@@ -303,27 +511,74 @@ function staticConst(src, name) {
   }
 }
 
-// Check that meta.json agrees with what the helper declares (static constants
-// in src) and with what the built dist actually exposes and accepts (vm run).
-export function checkMetaAgainstDist(root, domain, meta, dist) {
-  const srcFile = `helpers/${domain}/src/index.js`;
-  const src = readText(join(root, srcFile));
-  const problems = [];
-  const want = { DOMAIN: meta.domain, MATCHES: meta.matches, VERSION: meta.version, READS: meta.reads, WRITES: meta.writes };
-  for (const [name, value] of Object.entries(want)) {
-    const got = staticConst(src, name);
-    if (got === undefined) problems.push(`${srcFile} does not declare var ${name}`);
-    else if (!sameList(got, value)) problems.push(`${srcFile} var ${name} = ${JSON.stringify(got)} but meta.json has ${JSON.stringify(value)}`);
+// Optional per-helper size budget (meta.json maxDistBytes), applied to every
+// dist file of the helper on its own: an agent types each file it needs into
+// the page, so for some helpers size is part of the contract and going over
+// it fails the build rather than shipping.
+export function checkDistSize(domain, meta, dist, module) {
+  if (meta.maxDistBytes === undefined) return;
+  const bytes = Buffer.byteLength(dist, "utf8");
+  if (bytes > meta.maxDistBytes) {
+    throw new BuildError(
+      `${distRelPath(domain, module)} is ${bytes} bytes, over the maxDistBytes budget of ${meta.maxDistBytes} in helpers/${domain}/meta.json ` +
+        `(${bytes - meta.maxDistBytes} bytes too many; the budget applies to each dist file). Make that file smaller (help text, inlined ` +
+        `_lib files, code, or move tools into a module); raising the budget is a reviewed decision.`
+    );
   }
-  const prefix = staticConst(src, "PATH_PREFIX");
-  if ((prefix ?? null) !== (meta.pathPrefix ?? null)) {
-    problems.push(`${srcFile} var PATH_PREFIX = ${JSON.stringify(prefix)} but meta.json pathPrefix is ${JSON.stringify(meta.pathPrefix)}`);
-  }
+}
 
+// Check the API one install exposes against an expected tool list.
+function checkApi(api, reads, writes, at, problems) {
+  const m = api.__meta;
+  if (!sameList(plain(m.reads), reads)) problems.push(`${at}: __meta.reads ${JSON.stringify(plain(m.reads))} != ${JSON.stringify(reads)}`);
+  if (!sameList(plain(m.writes), writes)) problems.push(`${at}: __meta.writes ${JSON.stringify(plain(m.writes))} != ${JSON.stringify(writes)}`);
+  const ex = probeExposed(api);
+  if (!sameList([...ex.reads].sort(), [...reads].sort())) problems.push(`${at}: exposed reads ${JSON.stringify(ex.reads)} != ${JSON.stringify(reads)}`);
+  if (!sameList([...ex.writes].sort(), [...writes].sort())) problems.push(`${at}: exposed writes ${JSON.stringify(ex.writes)} != ${JSON.stringify(writes)}`);
+  if (typeof m.help !== "function" || typeof m.help() !== "string" || !m.help().length) problems.push(`${at}: __meta.help() must return a non-empty string`);
+}
+
+// Check that meta.json agrees with what the helper declares (static constants
+// in each src) and with what the built dist files actually expose and accept
+// (vm run). files is { core, modules: { name: text } }.
+export function checkMetaAgainstDist(root, domain, meta, files) {
+  const { core: dist, modules: modDists = {} } = typeof files === "string" ? { core: files } : files;
+  const mods = meta.modules || [];
+  checkDistSize(domain, meta, dist);
+  for (const m of mods) {
+    if (typeof modDists[m.name] !== "string") throw new BuildError(`${distRelPath(domain, m.name)}: missing`);
+    checkDistSize(domain, meta, modDists[m.name], m.name);
+  }
+  const problems = [];
+
+  const constants = (file, want) => {
+    const src = readText(join(root, file));
+    for (const [name, value] of Object.entries(want)) {
+      const got = staticConst(src, name);
+      if (got === undefined) problems.push(`${file} does not declare var ${name}`);
+      else if (!sameList(got, value)) problems.push(`${file} var ${name} = ${JSON.stringify(got)} but meta.json has ${JSON.stringify(value)}`);
+    }
+    const prefix = staticConst(src, "PATH_PREFIX");
+    if ((prefix ?? null) !== (meta.pathPrefix ?? null)) {
+      problems.push(`${file} var PATH_PREFIX = ${JSON.stringify(prefix)} but meta.json pathPrefix is ${JSON.stringify(meta.pathPrefix)}`);
+    }
+  };
+  const shared = { DOMAIN: meta.domain, MATCHES: meta.matches, VERSION: meta.version };
+  constants(srcRelPath(domain), { ...shared, READS: meta.reads, WRITES: meta.writes });
+  for (const m of mods) constants(srcRelPath(domain, m.name), { ...shared, MODULE: m.name, READS: m.reads, WRITES: m.writes });
+
+  // A dist that throws while it installs is a problem to report, not a crash.
+  const run = (text, ctx, module) => {
+    try {
+      return plain(runDist(text, ctx, distRelPath(domain, module)));
+    } catch (e) {
+      return { threw: String((e && e.message) || e) };
+    }
+  };
   const goodPath = meta.pathPrefix || "/";
   for (const host of meta.matches) {
     const ctx = makeContext({ hostname: host, pathname: goodPath });
-    const res = plain(runDist(dist, ctx, distRelPath(domain)));
+    const res = run(dist, ctx);
     if (!res || res.ok !== true) {
       problems.push(`dist does not install on ${host}${goodPath}: ${JSON.stringify(res)}`);
       continue;
@@ -336,38 +591,121 @@ export function checkMetaAgainstDist(root, domain, meta, dist) {
     const m = api.__meta;
     if (m.domain !== meta.domain) problems.push(`__meta.domain ${m.domain} != meta.json ${meta.domain}`);
     if (m.version !== meta.version) problems.push(`__meta.version ${m.version} != meta.json ${meta.version}`);
-    if (!sameList(plain(m.reads), meta.reads)) problems.push(`__meta.reads ${JSON.stringify(plain(m.reads))} != meta.json ${JSON.stringify(meta.reads)}`);
-    if (!sameList(plain(m.writes), meta.writes)) problems.push(`__meta.writes ${JSON.stringify(plain(m.writes))} != meta.json ${JSON.stringify(meta.writes)}`);
-    const ex = probeExposed(api);
-    if (!sameList([...ex.reads].sort(), [...meta.reads].sort())) problems.push(`exposed reads ${JSON.stringify(ex.reads)} != meta.json reads`);
-    if (!sameList([...ex.writes].sort(), [...meta.writes].sort())) problems.push(`exposed writes ${JSON.stringify(ex.writes)} != meta.json writes`);
-    if (typeof m.help !== "function" || typeof m.help() !== "string" || !m.help().length) problems.push(`__meta.help() must return a non-empty string`);
+    checkApi(api, meta.reads, meta.writes, `core on ${host}`, problems);
+    if (!mods.length) continue;
+
+    // Modules, loaded one by one in meta.json order: each adds exactly its
+    // own tools, and __meta and help() follow.
+    if (typeof api.__register !== "function" || !api.__core) problems.push(`core on ${host}: a helper with modules must expose __register and __core (inline _lib/register.js)`);
+    const reads = [...meta.reads];
+    const writes = [...meta.writes];
+    const loaded = [];
+    let help = m.help();
+    for (const mod of mods) {
+      const r = run(modDists[mod.name], ctx, mod.name);
+      const added = [...mod.reads, ...mod.writes];
+      if (!r || r.ok !== true || r.module !== mod.name || !sameList(r.added, added)) {
+        problems.push(`module ${mod.name} on ${host}: expected { ok: true, module: "${mod.name}", added: ${JSON.stringify(added)} }, got ${JSON.stringify(r)}`);
+        continue;
+      }
+      reads.push(...mod.reads);
+      writes.push(...mod.writes);
+      loaded.push(mod.name);
+      checkApi(api, reads, writes, `after module ${mod.name} on ${host}`, problems);
+      if (!sameList(plain(api.__meta.modules), loaded)) problems.push(`after module ${mod.name}: __meta.modules is ${JSON.stringify(plain(api.__meta.modules))}`);
+      const h = api.__meta.help();
+      if (!(h.length > help.length && h.startsWith(help))) problems.push(`module ${mod.name}: help() must grow by the module's own lines`);
+      help = h;
+    }
+    // Evaluating a module again replaces it: nothing changes.
+    const again = run(modDists[mods[0].name], ctx, mods[0].name);
+    if (!again || again.ok !== true) problems.push(`module ${mods[0].name}: a second evaluation failed: ${JSON.stringify(again)}`);
+    checkApi(api, reads, writes, `after evaluating module ${mods[0].name} twice on ${host}`, problems);
+    if (api.__meta.help() !== help) problems.push(`module ${mods[0].name}: a second evaluation changed help()`);
+    const union = unionTools(meta);
+    if (!sameList(reads, union.reads) || !sameList(writes, union.writes)) problems.push(`all modules loaded: tools ${JSON.stringify([reads, writes])} != the union ${JSON.stringify([union.reads, union.writes])}`);
   }
 
-  // Behavioural guard checks: inert on a host not in matches and, when a
-  // prefix is declared, on a path outside it (R4).
+  // Behavioural guard checks: every file is inert on a host not in matches
+  // and, when a prefix is declared, on a path outside it (R4).
   const outsiders = [{ hostname: "not-a-match.invalid", pathname: goodPath }];
   if (meta.pathPrefix && meta.pathPrefix !== "/") outsiders.push({ hostname: meta.matches[0], pathname: "/" });
   for (const o of outsiders) {
-    const ctx = makeContext(o);
-    const res = plain(runDist(dist, ctx, distRelPath(domain)));
-    if (!res || res.ok !== false || res.reason !== "wrong-host" || ctx.__agentHelpers !== undefined) {
-      problems.push(`dist is not inert on ${o.hostname}${o.pathname}: returned ${JSON.stringify(res)}`);
+    for (const [name, text] of [[undefined, dist], ...mods.map((m) => [m.name, modDists[m.name]])]) {
+      const ctx = makeContext(o);
+      const res = run(text, ctx, name);
+      if (!res || res.ok !== false || res.reason !== "wrong-host" || ctx.__agentHelpers !== undefined) {
+        problems.push(`${distRelPath(domain, name)} is not inert on ${o.hostname}${o.pathname}: returned ${JSON.stringify(res)}`);
+      }
     }
+  }
+  // A module without its core, or with a core of another version, refuses
+  // and leaves the page as it was.
+  for (const mod of mods) {
+    const ctx = makeContext({ hostname: meta.matches[0], pathname: goodPath });
+    const res = run(modDists[mod.name], ctx, mod.name);
+    if (!res || res.reason !== "no-core" || ctx.__agentHelpers !== undefined) problems.push(`module ${mod.name} without the core: expected no-core, got ${JSON.stringify(res)}`);
+    const ctx2 = makeContext({ hostname: meta.matches[0], pathname: goodPath });
+    const other = { __meta: { domain, version: "0.0.0-other", reads: [], writes: [], help: () => "x" } };
+    Object.defineProperty(other, "__core", { value: {} });
+    Object.defineProperty(other, "__register", { value: () => ({ ok: true }) });
+    ctx2.__agentHelpers = { [domain]: other };
+    const res2 = run(modDists[mod.name], ctx2, mod.name);
+    if (!res2 || res2.reason !== "core-version") problems.push(`module ${mod.name} with a core of another version: expected core-version, got ${JSON.stringify(res2)}`);
   }
   if (problems.length) throw new BuildError(`helpers/${domain}: meta.json disagrees with the helper:\n  ${problems.join("\n  ")}`);
 }
 
-// The manifest entry fields that come straight from meta.json and the dist.
-export function entryFromMeta(meta, distBytes) {
+// Each unit's tool reference, taken from the built files: the core's
+// __meta.help() after installing the core alone, and for each module the
+// lines that module adds to help() when it is loaded on top of a fresh core.
+// Recorded in the manifest so tools/agent-fetch.sh can print the reference
+// in the shell (some browser tools block __meta.help() output). files is
+// { core, modules: { name: text } }; run after checkMetaAgainstDist.
+export function helpTexts(domain, meta, files) {
+  const fresh = () => {
+    const ctx = makeContext({ hostname: meta.matches[0], pathname: meta.pathPrefix || "/" });
+    runDist(files.core, ctx, distRelPath(domain));
+    const api = ctx.__agentHelpers && ctx.__agentHelpers[domain];
+    if (!api) throw new BuildError(`${distRelPath(domain)}: does not install, so its help cannot be read`);
+    return { ctx, api };
+  };
+  const core = String(fresh().api.__meta.help());
+  const modules = {};
+  for (const m of meta.modules || []) {
+    const { ctx, api } = fresh();
+    runDist(files.modules[m.name], ctx, distRelPath(domain, m.name));
+    const h = String(api.__meta.help());
+    if (!h.startsWith(core + "\n") || h.length <= core.length + 1) throw new BuildError(`${distRelPath(domain, m.name)}: help() does not add the module's own lines after the core's`);
+    modules[m.name] = h.slice(core.length + 1);
+  }
+  return { core, modules };
+}
+
+// The manifest entry fields that come straight from meta.json and the dist
+// files. path/sha256/bytes describe the core; reads/writes are the union of
+// the core and every module (what the helper can do at most); coreReads is
+// what the core alone installs; modules lists each module file. help (from
+// helpTexts) is each unit's tool reference.
+export function entryFromMeta(meta, coreBytes, moduleBytes = {}, help = { core: "", modules: {} }) {
+  const union = unionTools(meta);
+  const modules = {};
+  for (const m of meta.modules || []) {
+    const b = moduleBytes[m.name];
+    modules[m.name] = { path: distRelPath(meta.domain, m.name), sha256: sha256(b), bytes: b.length, summary: m.summary, reads: m.reads, writes: m.writes, help: help.modules[m.name] };
+  }
   const e = {
     path: distRelPath(meta.domain),
-    sha256: sha256(distBytes),
+    sha256: sha256(coreBytes),
+    bytes: coreBytes.length,
     version: meta.version,
     matches: meta.matches,
     summary: meta.summary,
-    reads: meta.reads,
-    writes: meta.writes,
+    reads: union.reads,
+    writes: union.writes,
+    coreReads: meta.reads,
+    help: help.core,
+    modules,
     requiresAuth: meta.requiresAuth
   };
   if (meta.pathPrefix) e.pathPrefix = meta.pathPrefix;

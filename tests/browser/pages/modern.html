@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<!-- Synthetic fixture, hand-written for the en.wikipedia.org helper tests.
+     It reproduces the structure of a current (Parsoid) English Wikipedia read
+     view with the hooks the helper uses. It is not a copy of any real article. -->
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<title>Synthetic Article - Wikipedia</title>
+<link rel="canonical" href="https://en.wikipedia.org/wiki/Synthetic_Article">
+<script>
+  /* Minimal stand-in for MediaWiki's mw.config with the keys the helper reads. */
+  window.mw = {
+    config: {
+      values: {
+        wgPageName: "Synthetic_Article",
+        wgTitle: "Synthetic Article",
+        wgNamespaceNumber: 0,
+        wgCanonicalNamespace: "",
+        wgArticleId: 4242,
+        wgRevisionId: 123456,
+        wgIsRedirect: false,
+        wgIsArticle: true,
+        wgPageContentLanguage: "en",
+        wgRedirectedFrom: "Synthetic_Subject",
+        wgCategories: ["Test subjects", "1900 births", "Articles with short description"]
+      },
+      get: function (k) { return Object.prototype.hasOwnProperty.call(this.values, k) ? this.values[k] : null; }
+    }
+  };
+</script>
+<style>
+  .mw-hidden-cats-hidden { display: none; }
+  .vector-menu-content { display: none; }
+</style>
+</head>
+<body>
+<h1 id="firstHeading" class="firstHeading mw-first-heading"><span class="mw-page-title-main">Synthetic Article</span></h1>
+<div id="contentSub"><span class="mw-redirectedfrom">(Redirected from <a href="/w/index.php?title=Synthetic_Subject&amp;redirect=no">Synthetic Subject</a>)</span></div>
+<div id="mw-content-text" class="mw-body-content" lang="en" dir="ltr">
+<div class="mw-content-ltr mw-parser-output" lang="en" dir="ltr">
+<section data-mw-section-id="0">
+<div class="shortdescription nomobile noexcerpt noprint searchaux" style="display:none">Fictional test subject (1900-1950)</div>
+<style data-mw-deduplicate="TemplateStyles:r1">.mw-parser-output .hatnote{font-style:italic}</style>
+<div role="note" class="hatnote navigation-not-searchable">For other uses, see <a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Synthetic_(disambiguation)">Synthetic (disambiguation)</a>.</div>
+<table class="infobox biography vcard">
+<tbody>
+<tr><th colspan="2" class="infobox-above"><div class="fn">Synthetic Article</div></th></tr>
+<tr><td colspan="2" class="infobox-image"><img alt="Portrait"><div class="infobox-caption">Portrait caption</div></td></tr>
+<tr><th scope="row" class="infobox-label">Born</th><td class="infobox-data">Jane Example<br>1 January 1900<span style="display:none">(1900-01-01)</span><br><a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Exampletown">Exampletown</a></td></tr>
+<tr><th scope="row" class="infobox-label">Known&nbsp;for</th><td class="infobox-data"><a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Software_testing">Testing</a>, fixtures</td></tr>
+<tr><th scope="row" class="infobox-label">Children</th><td class="infobox-data"><div class="plainlist"><ul><li>Alpha</li><li>Beta&#8203;</li></ul></div></td></tr>
+</tbody>
+</table>
+<p class="mw-empty-elt"></p>
+<p><b>Synthetic Article</b> (1 January 1900 - 2 February 1950) is a <a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Fictional_character">fictional</a> subject used to test the helper.<sup class="mw-ref reference" id="cite_ref-1"><a href="#cite_note-1"><span class="mw-reflink-text">[1]</span></a></sup> It links to <a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Mathematics">Mathematics</a>, to <a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/File:Example.jpg">a file</a>, to <a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Category:Test_subjects">a category</a> and to <a href="/w/index.php?title=Red_link&amp;action=edit&amp;redlink=1" class="new">a red link</a>.<sup class="noprint Inline-Template">[<i>citation needed</i>]</sup></p>
+<p>Its formula is <span class="mwe-math-element"><span class="mwe-math-mathml-inline" style="display:none"><math><semantics><mrow><msup><mi>x</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">{\displaystyle x^{2}}</annotation></semantics></math></span><img class="mwe-math-fallback-image-inline" alt="{\displaystyle x^{2}}"></span> and it has a <a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Synthetic_Article#Early_life">self link</a>.</p>
+</section>
+<section data-mw-section-id="1">
+<div class="mw-heading mw-heading2"><h2 id="Early_life">Early life</h2><span class="mw-editsection"><span class="mw-editsection-bracket">[</span><a href="/w/index.php?title=Synthetic_Article&amp;action=edit&amp;section=1">edit</a><span class="mw-editsection-bracket">]</span></span></div>
+<p>Early paragraph about <a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Exampletown">Exampletown</a>.<sup class="mw-ref reference" id="cite_ref-2"><a href="#cite_note-2"><span class="mw-reflink-text">[2]</span></a></sup><sup class="mw-ref reference" id="cite_ref-a"><a href="#cite_note-a"><span class="mw-reflink-text">[a]</span></a></sup></p>
+<figure typeof="mw:File/Thumb"><a href="https://en.wikipedia.org/wiki/File:Example.jpg"><img alt="Example"></a><figcaption>Figure caption text</figcaption></figure>
+<section data-mw-section-id="2">
+<div class="mw-heading mw-heading3"><h3 id="Childhood">Childhood</h3><span class="mw-editsection"><span class="mw-editsection-bracket">[</span><a href="/w/index.php?title=Synthetic_Article&amp;action=edit&amp;section=2">edit</a><span class="mw-editsection-bracket">]</span></span></div>
+<p>Childhood paragraph with a <a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Toy">toy</a>.</p>
+<ul><li>First item</li><li>Second item<ul><li>Nested item</li></ul></li></ul>
+</section>
+<section data-mw-section-id="3">
+<div class="mw-heading mw-heading3"><h3 id="Education">Education</h3><span class="mw-editsection"><span class="mw-editsection-bracket">[</span><a href="/w/index.php?title=Synthetic_Article&amp;action=edit&amp;section=3">edit</a><span class="mw-editsection-bracket">]</span></span></div>
+<table class="wikitable"><tbody><tr><th>Year</th><th>School</th></tr><tr><td>1910</td><td><a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Example_School">Example School</a></td></tr></tbody></table>
+<p>Hidden <span style="display:none">HIDDEN-SPAN-TEXT</span>text check.</p>
+</section>
+</section>
+<section data-mw-section-id="4">
+<div class="mw-heading mw-heading2"><h2 id="Later_life_and_death">Later life and death</h2><span class="mw-editsection"><span class="mw-editsection-bracket">[</span><a href="/w/index.php?title=Synthetic_Article&amp;action=edit&amp;section=4">edit</a><span class="mw-editsection-bracket">]</span></span></div>
+<table class="box-More_citations metadata ambox"><tbody><tr><td>This article needs additional citations.</td></tr></tbody></table>
+<p>Later paragraph that mentions <a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Mathematics#History">Mathematics</a> again and an <a rel="mw:ExtLink" class="external text" href="https://example.org/outside">outside page</a>.</p>
+</section>
+<section data-mw-section-id="5">
+<div class="mw-heading mw-heading2"><h2 id="Notes">Notes</h2></div>
+<div class="mw-references-wrap"><ol class="mw-references references" data-mw-group="lower-alpha"><li id="cite_note-a" data-mw-footnote-number="a"><span class="mw-cite-backlink"><a href="#cite_ref-a">^</a></span> <span class="mw-reference-text reference-text" data-mw-group="lower-alpha">A note about the subject.</span></li></ol></div>
+</section>
+<section data-mw-section-id="6">
+<div class="mw-heading mw-heading2"><h2 id="References">References</h2></div>
+<div class="mw-references-wrap mw-references-columns"><ol class="mw-references references">
+<li id="cite_note-1" data-mw-footnote-number="1"><span class="mw-cite-backlink"><a href="#cite_ref-1">^</a></span> <span class="mw-reference-text reference-text"><cite class="citation web">"<a rel="mw:ExtLink nofollow" class="external text" href="https://example.org/source-one">Source one</a>". Example Org. 2001.</cite></span></li>
+<li id="cite_note-2" data-mw-footnote-number="2"><span class="mw-cite-backlink"><a href="#cite_ref-2">^</a></span> <span class="mw-reference-text reference-text">Book, p. 7. See <a rel="mw:ExtLink" class="external text" href="https://example.org/two">two</a> and <a rel="mw:ExtLink" class="external free" href="https://example.org/two">https://example.org/two</a>.</span></li>
+</ol></div>
+</section>
+<section data-mw-section-id="-2">
+<div class="navbox-styles"><style data-mw-deduplicate="TemplateStyles:r2">.mw-parser-output .navbox{border:1px solid #aaa}</style></div>
+<div role="navigation" class="navbox" aria-labelledby="Navbox_title"><table class="nowraplinks"><tbody>
+<tr><th class="navbox-title"><div id="Navbox_title">Navbox title</div></th></tr>
+<tr><td class="navbox-list"><a rel="mw:WikiLink" href="https://en.wikipedia.org/wiki/Navbox_only_link">Navbox only link</a> NAVBOX-TEXT</td></tr>
+</tbody></table></div>
+</section>
+</div>
+</div>
+<div id="catlinks" class="catlinks"><div id="mw-normal-catlinks" class="mw-normal-catlinks"><a href="/wiki/Help:Category">Categories</a>: <ul><li><a href="/wiki/Category:Test_subjects">Test subjects</a></li><li><a href="/wiki/Category:1900_births">1900 births</a></li></ul></div><div id="mw-hidden-catlinks" class="mw-hidden-catlinks mw-hidden-cats-hidden">Hidden categories: <ul><li><a href="/wiki/Category:Articles_with_short_description">Articles with short description</a></li></ul></div></div>
+<div id="p-lang-btn" class="vector-dropdown"><div class="vector-menu-content"><ul class="vector-menu-content-list">
+<li class="interlanguage-link interwiki-de mw-list-item"><a href="https://de.wikipedia.org/wiki/Synthetischer_Artikel" lang="de" hreflang="de" data-title="Synthetischer Artikel" data-language-autonym="Deutsch" data-language-local-name="German" class="interlanguage-link-target"><span>Deutsch</span></a></li>
+<li class="interlanguage-link interwiki-fr mw-list-item"><a href="https://fr.wikipedia.org/wiki/Article_synth%C3%A9tique" lang="fr" hreflang="fr" data-language-autonym="Fran&ccedil;ais" data-language-local-name="French" class="interlanguage-link-target"><span>Fran&ccedil;ais</span></a></li>
+</ul></div></div>
+<ul id="p-tb"><li id="t-permalink"><a href="/w/index.php?title=Synthetic_Article&amp;oldid=123456">Permanent link</a></li></ul>
+<footer><ul><li id="footer-info-lastmod"> This page was last edited on 1 December 2026, at 10:00<span class="anonymous-show">&#160;(UTC)</span>.</li></ul></footer>
+</body>
+</html>

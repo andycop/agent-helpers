@@ -1,0 +1,19 @@
+{
+  "domain": "www.gov.uk",
+  "version": "2.0.0",
+  "matches": [
+    "www.gov.uk"
+  ],
+  "summary": "Read a GOV.UK content page through the public Content API, the tab's or one by path: what it is, dates, sections, section text, related links, updates (read-only)",
+  "reads": [
+    "getPage",
+    "listSections",
+    "getSection",
+    "listRelated",
+    "listUpdates",
+    "more"
+  ],
+  "writes": [],
+  "requiresAuth": false,
+  "maxDistBytes": 9000
+}

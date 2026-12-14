@@ -73,7 +73,7 @@ test("an inconsistent API installs nothing and removes the previous copy (R10)",
   const dist = readDist();
   const { ctx } = installOn();
   assert.ok(ctx.__agentHelpers[DOMAIN]);
-  const tampered = dist.replace("    getChanges: getChanges,\n", "    getChanges: getChanges,\n    undeclared: function () {},\n");
+  const tampered = dist.replace("getChanges:getChanges,", "getChanges:getChanges,undeclared:function(){},");
   assert.notEqual(tampered, dist);
   const res = plain(runDist(tampered, ctx));
   assert.equal(res.ok, false);

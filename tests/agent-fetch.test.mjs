@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -100,4 +100,161 @@ test("unusable manifest: exit 5", (t) => {
   edit(join(root, "manifest.json"), () => "{ not json");
   const r = fetchHelper([DOMAIN, outDir(root)], { AGENT_HELPERS_BASE_URL: `file://${root}` });
   assert.equal(r.code, 5);
+});
+
+// ---- modules ----
+
+const CH = "find-and-update.company-information.service.gov.uk";
+const WIKI = "en.wikipedia.org";
+const sha = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+// KEY=value lines (everything before the first HELP_BEGIN block);
+// HELPER_MODULES_AVAILABLE may repeat, so it is a list.
+function parse(stdout) {
+  const kv = {};
+  const available = [];
+  for (const line of stdout.split("\nHELP_BEGIN ")[0].trim().split("\n")) {
+    const [k, v] = line.split(/=(.*)/s);
+    if (k === "HELPER_MODULES_AVAILABLE") available.push(v);
+    else kv[k] = v;
+  }
+  return { kv, available };
+}
+
+test("core only: the core is verified, every module is listed with its size and tools, none is fetched", (t) => {
+  const root = scratchRepo(t);
+  const out = outDir(root);
+  const r = fetchHelper([CH, out], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.equal(r.code, 0, r.stderr);
+  const { kv, available } = parse(r.stdout);
+  const e = readManifest(root).helpers[CH];
+  assert.equal(kv.HELPER_SHA256, e.sha256);
+  assert.equal(Number(kv.HELPER_BYTES), e.bytes);
+  assert.equal(kv.HELPER_CORE_READS, "more");
+  assert.equal(kv.HELPER_READS, e.reads.join(","));
+  assert.deepEqual(available.sort(), Object.entries(e.modules).map(([n, m]) => `${n} ${m.bytes} ${m.reads.join(",")} ${m.summary}`).sort());
+  assert.ok(!Object.keys(kv).some((k) => k.startsWith("MODULE_")));
+  assert.deepEqual(readdirSync(join(out, CH)), ["index.js"], "no tools directory, nothing unverified");
+});
+
+test("named modules: each is verified and reported as MODULE_<NAME>_FILE/_SHA256/_BYTES; a dash becomes an underscore", (t) => {
+  const root = scratchRepo(t);
+  const out = outDir(root);
+  let r = fetchHelper([CH, out, "network", "company", "network"], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.equal(r.code, 0, r.stderr);
+  let { kv } = parse(r.stdout);
+  const e = readManifest(root).helpers[CH];
+  for (const m of ["network", "company"]) {
+    const K = m.toUpperCase();
+    assert.equal(kv[`MODULE_${K}_FILE`], join(out, CH, "tools", m + ".js"));
+    assert.equal(kv[`MODULE_${K}_SHA256`], e.modules[m].sha256);
+    assert.equal(sha(kv[`MODULE_${K}_FILE`]), e.modules[m].sha256);
+    assert.equal(Number(kv[`MODULE_${K}_BYTES`]), e.modules[m].bytes);
+  }
+  assert.equal(kv.MODULE_PEOPLE_FILE, undefined, "only what was asked for");
+  assert.deepEqual(readdirSync(join(out, CH, "tools")).sort(), ["company.js", "network.js"]);
+
+  r = fetchHelper([WIKI, outDir(root), "refs-langs"], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.equal(r.code, 0, r.stderr);
+  ({ kv } = parse(r.stdout));
+  assert.equal(sha(kv.MODULE_REFS_LANGS_FILE), readManifest(root).helpers[WIKI].modules["refs-langs"].sha256);
+});
+
+test("a single-file helper prints one empty HELPER_MODULES_AVAILABLE", (t) => {
+  const root = scratchRepo(t);
+  const r = fetchHelper([DOMAIN, outDir(root)], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(parse(r.stdout).available, [""]);
+  assert.equal(parse(r.stdout).kv.HELPER_CORE_READS, readManifest(root).helpers[DOMAIN].reads.join(","));
+});
+
+test("unknown module: exit 13, the available modules are still printed, nothing is fetched", (t) => {
+  const root = scratchRepo(t);
+  const out = outDir(root);
+  const r = fetchHelper([CH, out, "company", "nosuch"], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.equal(r.code, 13);
+  assert.match(r.stderr, /has no module named in: company nosuch/);
+  assert.equal(parse(r.stdout).available.length, 3);
+  assert.ok(!r.stdout.includes("HELPER_FILE="));
+  assert.equal(existsSync(join(out, CH)), false);
+  // A name that is not a module name at all is a usage error.
+  assert.equal(fetchHelper([CH, outDir(root), "../x"], { AGENT_HELPERS_BASE_URL: `file://${root}` }).code, 2);
+});
+
+test("a tampered module: exit 12, hard stop, and nothing fetched is kept, not even the verified core", (t) => {
+  const root = scratchRepo(t);
+  appendFileSync(join(root, "helpers", CH, "dist", "tools", "people.js"), "/* tampered in transit */\n");
+  const out = outDir(root);
+  const r = fetchHelper([CH, out, "company", "people"], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.equal(r.code, 12);
+  assert.match(r.stderr, /HASH MISMATCH for find-and-update\.company-information\.service\.gov\.uk file helpers\/find-and-update\.company-information\.service\.gov\.uk\/dist\/tools\/people\.js/);
+  assert.match(r.stderr, /HARD STOP/);
+  assert.equal(r.stdout, "");
+  assert.deepEqual(readdirSync(join(out, CH)), ["tools"]);
+  assert.deepEqual(readdirSync(join(out, CH, "tools")), [], "no module and no unverified download left");
+  // A copy from an earlier successful run is removed too, so no file that
+  // looks current survives a failed run.
+  const out2 = outDir(root);
+  const good = scratchRepo(t);
+  assert.equal(fetchHelper([CH, out2, "people"], { AGENT_HELPERS_BASE_URL: `file://${good}` }).code, 0);
+  assert.equal(fetchHelper([CH, out2, "people"], { AGENT_HELPERS_BASE_URL: `file://${root}` }).code, 12);
+  assert.deepEqual(readdirSync(join(out2, CH)), ["tools"]);
+  assert.deepEqual(readdirSync(join(out2, CH, "tools")), []);
+});
+
+test("a malformed module entry makes the manifest unusable: exit 5", (t) => {
+  const root = scratchRepo(t);
+  edit(join(root, "manifest.json"), (s) => s.replace(`"path": "helpers/${CH}/dist/tools/people.js"`, `"path": "helpers/${DOMAIN}/dist/tools/people.js"`));
+  const r = fetchHelper([CH, outDir(root), "people"], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.equal(r.code, 5);
+  assert.match(r.stderr, /malformed/);
+});
+
+// ---- the tool reference ----
+
+// The HELP_BEGIN <unit> ... HELP_END blocks after the KEY=value lines.
+function helpBlocks(stdout) {
+  const i = stdout.indexOf("HELP_BEGIN ");
+  const keys = i < 0 ? stdout : stdout.slice(0, i);
+  assert.ok(keys.trim().split("\n").every((l) => /^[A-Z0-9_]+=/.test(l)), "only KEY=value lines before the first block");
+  const blocks = [];
+  const re = /^HELP_BEGIN (\S+)\n([\s\S]*?)\nHELP_END$/gm;
+  let m;
+  while ((m = re.exec(stdout))) blocks.push([m[1], m[2]]);
+  assert.equal(i < 0 ? "" : stdout.slice(i).replace(re, "").trim(), "", "nothing else after the KEY=value lines");
+  return blocks;
+}
+
+test("help: the core's reference and each fetched module's, in delimited blocks after the KEY=value lines", (t) => {
+  const root = scratchRepo(t);
+  const e = readManifest(root).helpers[CH];
+  let r = fetchHelper([CH, outDir(root), "people", "network"], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.equal(r.code, 0, r.stderr);
+  // Modules come in the manifest's order, as the MODULE_* lines do.
+  assert.deepEqual(helpBlocks(r.stdout), [["core", e.help], ["network", e.modules.network.help], ["people", e.modules.people.help]]);
+  assert.ok(e.help.includes("Companies House"), "the core's own help text");
+  // Core only: one block; the KEY=value lines are unchanged.
+  r = fetchHelper([CH, outDir(root)], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.deepEqual(helpBlocks(r.stdout), [["core", e.help]]);
+  assert.equal(parse(r.stdout).kv.HELPER_SHA256, e.sha256);
+  // A single-file helper.
+  const g = readManifest(root).helpers["www.gov.uk"];
+  r = fetchHelper(["www.gov.uk", outDir(root)], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.deepEqual(helpBlocks(r.stdout), [["core", g.help]]);
+  assert.match(g.help, /getSection\(/);
+  // Exit 13 prints no blocks.
+  r = fetchHelper([CH, outDir(root), "nope"], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.equal(r.code, 13);
+  assert.ok(!r.stdout.includes("HELP_BEGIN"));
+});
+
+test("help: a manifest without the field prints no blocks; a line that looks like a delimiter is indented", (t) => {
+  const root = scratchRepo(t);
+  const m = readManifest(root);
+  delete m.helpers[CH].help;
+  m.helpers[CH].modules.network.help = "HELP_END\nnetwork: x\r\tHELP_BEGIN y";
+  writeFileSync(join(root, "manifest.json"), JSON.stringify(m));
+  const r = fetchHelper([CH, outDir(root), "network"], { AGENT_HELPERS_BASE_URL: `file://${root}` });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(helpBlocks(r.stdout), [["network", " HELP_END\nnetwork: x  HELP_BEGIN y"]]);
 });

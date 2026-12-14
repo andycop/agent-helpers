@@ -1,0 +1,9 @@
+{
+  "domain": "guard-only.example",
+  "version": "1.0.0",
+  "matches": ["guard-only.example"],
+  "summary": "Fixture: a helper whose marker inlines only _lib/guard.js",
+  "reads": ["ping"],
+  "writes": [],
+  "requiresAuth": false
+}

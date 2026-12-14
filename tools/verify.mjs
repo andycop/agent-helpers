@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// tools/verify.mjs - fail if any dist is stale relative to src + _lib, if any
-// manifest sha256 does not match the dist bytes, or if manifest.json fails its
-// schema or is not in the canonical form the build writes.
+// tools/verify.mjs - fail if any dist file (core or module) is stale relative
+// to src + _lib, if any manifest sha256 or size does not match the dist
+// bytes, or if manifest.json fails its schema or is not in the canonical form
+// the build writes.
 //
 // Usage: node tools/verify.mjs [--root <dir>]
 // Exit 0 when everything is consistent, 1 otherwise (each problem on a line).
@@ -18,8 +19,11 @@ import {
   distRelPath,
   entryFromMeta,
   helperDomains,
+  helpTexts,
   loadMeta,
   loadSchema,
+  moduleFilesOnDisk,
+  moduleNames,
   sha256,
   validateSchema
 } from "./lib.mjs";
@@ -47,35 +51,71 @@ export function verify(root) {
 
   for (const domain of domains) {
     const entry = helpers[domain];
-    const rel = distRelPath(domain);
-    const distPath = join(root, rel);
-    if (!existsSync(distPath)) {
-      problems.push(`${rel} is missing: run npm run build`);
-      continue;
-    }
-    const bytes = readFileSync(distPath);
-
-    let fresh;
+    let meta;
     try {
-      fresh = buildDist(root, domain);
+      meta = loadMeta(root, domain);
     } catch (e) {
       if (!(e instanceof BuildError)) throw e;
-      problems.push(`helpers/${domain} does not build: ${e.message}`);
+      problems.push(e.message);
       continue;
     }
-    if (!Buffer.from(fresh, "utf8").equals(bytes)) problems.push(`${rel} is stale or was edited by hand: it differs from a fresh build of src + _lib, run npm run build`);
 
-    if (entry) {
-      const actual = sha256(bytes);
-      if (entry.sha256 !== actual) problems.push(`sha256 mismatch for ${domain}: manifest has ${entry.sha256}, ${rel} hashes to ${actual}`);
-      if (entry.path !== rel) problems.push(`manifest path for ${domain} is ${entry.path}, expected ${rel}`);
+    // Every dist file of the helper: present, equal to a fresh build, and
+    // hashed in the manifest. Module files are held to the same checks as
+    // the core, and a module dist that meta.json does not declare is stale.
+    const files = { core: null, modules: {} };
+    const units = [[undefined, entry], ...moduleNames(meta).map((n) => [n, entry && entry.modules ? entry.modules[n] : undefined])];
+    for (const [name, e] of units) {
+      const rel = distRelPath(domain, name);
+      const distPath = join(root, rel);
+      if (!existsSync(distPath)) {
+        problems.push(`${rel} is missing: run npm run build`);
+        continue;
+      }
+      const bytes = readFileSync(distPath);
+      if (name) files.modules[name] = bytes.toString("utf8");
+      else files.core = bytes.toString("utf8");
+      let fresh;
       try {
-        const meta = loadMeta(root, domain);
-        checkMetaAgainstDist(root, domain, meta, bytes.toString("utf8"));
-        const want = entryFromMeta(meta, bytes);
-        for (const k of ["version", "matches", "pathPrefix", "summary", "reads", "writes", "requiresAuth"]) {
+        fresh = buildDist(root, domain, name);
+      } catch (err) {
+        if (!(err instanceof BuildError)) throw err;
+        problems.push(`${rel} does not build: ${err.message}`);
+        continue;
+      }
+      if (!Buffer.from(fresh, "utf8").equals(bytes)) problems.push(`${rel} is stale or was edited by hand: it differs from a fresh build of src + _lib, run npm run build`);
+      if (!entry) continue;
+      const what = name ? `${domain} module ${name}` : domain;
+      if (!e) {
+        problems.push(`manifest has no entry for ${what}: manifest is stale, run npm run build`);
+        continue;
+      }
+      const actual = sha256(bytes);
+      if (e.sha256 !== actual) problems.push(`sha256 mismatch for ${what}: manifest has ${e.sha256}, ${rel} hashes to ${actual}`);
+      if (e.bytes !== bytes.length) problems.push(`bytes mismatch for ${what}: manifest has ${e.bytes}, ${rel} is ${bytes.length} bytes`);
+      if (e.path !== rel) problems.push(`manifest path for ${what} is ${e.path}, expected ${rel}`);
+    }
+    for (const stale of moduleFilesOnDisk(root, domain, "dist")) {
+      if (!moduleNames(meta).includes(stale)) problems.push(`${distRelPath(domain, stale)} is not a declared module: it is stale, run npm run build`);
+    }
+    if (entry && entry.modules) {
+      for (const n of Object.keys(entry.modules)) if (!moduleNames(meta).includes(n)) problems.push(`manifest ${domain}.modules.${n} is not declared in meta.json: manifest is stale`);
+    }
+
+    if (entry && files.core !== null && Object.keys(files.modules).length === moduleNames(meta).length) {
+      try {
+        checkMetaAgainstDist(root, domain, meta, files);
+        const want = entryFromMeta(meta, Buffer.from(files.core, "utf8"), Object.fromEntries(Object.entries(files.modules).map(([n, t]) => [n, Buffer.from(t, "utf8")])), helpTexts(domain, meta, files));
+        for (const k of ["version", "matches", "pathPrefix", "summary", "reads", "writes", "coreReads", "help", "requiresAuth"]) {
           if (JSON.stringify(want[k]) !== JSON.stringify(entry[k])) {
             problems.push(`manifest ${domain}.${k} is ${JSON.stringify(entry[k])} but meta.json says ${JSON.stringify(want[k])}: manifest is stale`);
+          }
+        }
+        for (const [n, m] of Object.entries(want.modules)) {
+          const got = (entry.modules || {})[n];
+          if (!got) continue;
+          for (const k of ["summary", "reads", "writes", "help"]) {
+            if (JSON.stringify(m[k]) !== JSON.stringify(got[k])) problems.push(`manifest ${domain}.modules.${n}.${k} is ${JSON.stringify(got[k])} but meta.json says ${JSON.stringify(m[k])}: manifest is stale`);
           }
         }
       } catch (e) {

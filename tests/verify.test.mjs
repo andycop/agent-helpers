@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { canonicalJSON } from "../tools/lib.mjs";
 import { join } from "node:path";
 import { DOMAIN, edit, runTool, scratchRepo } from "./_util.mjs";
 
@@ -47,7 +48,7 @@ test("verify fails when src changed but dist was not rebuilt", (t) => {
 
 test("verify fails when _lib changed but dist was not rebuilt", (t) => {
   const root = scratchRepo(t);
-  edit(join(root, "helpers", "_lib", "dom.js"), (s) => s + "\n/* lib change */\n");
+  edit(join(root, "helpers", "_lib", "dom.js"), (s) => s + "\nvar __libChange = 1;\n");
   const r = runTool("verify.mjs", ["--root", root]);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /stale/);
@@ -75,4 +76,48 @@ test("verify fails when the manifest is stale against meta.json", (t) => {
   const r = runTool("verify.mjs", ["--root", root]);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /summary .* manifest is stale/);
+});
+
+// ---- module files ----
+
+const CH = "find-and-update.company-information.service.gov.uk";
+const chModule = (root, m) => join(root, "helpers", CH, "dist", "tools", m + ".js");
+
+test("verify fails on a tampered module file (stale and hash mismatch, naming the module)", (t) => {
+  const root = scratchRepo(t);
+  appendFileSync(chModule(root, "network"), "/* tampered */\n");
+  const r = runTool("verify.mjs", ["--root", root]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /dist\/tools\/network\.js is stale or was edited by hand/);
+  assert.match(r.stderr, /sha256 mismatch for find-and-update\.company-information\.service\.gov\.uk module network/);
+  assert.match(r.stderr, /bytes mismatch for find-and-update\.company-information\.service\.gov\.uk module network/);
+});
+
+test("verify fails when a module's manifest hash is wrong, or its entry is missing", (t) => {
+  const root = scratchRepo(t);
+  const m = JSON.parse(readFileSync(manifest(root), "utf8"));
+  m.helpers[CH].modules.people.sha256 = "0".repeat(64);
+  writeFileSync(manifest(root), canonicalJSON(m));
+  let r = runTool("verify.mjs", ["--root", root]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /sha256 mismatch for find-and-update\.company-information\.service\.gov\.uk module people/);
+
+  delete m.helpers[CH].modules.people;
+  writeFileSync(manifest(root), canonicalJSON(m));
+  r = runTool("verify.mjs", ["--root", root]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /manifest has no entry for find-and-update\.company-information\.service\.gov\.uk module people/);
+});
+
+test("verify fails on a module dist that meta.json does not declare, and on a missing one", (t) => {
+  const root = scratchRepo(t);
+  writeFileSync(chModule(root, "stray"), "(function () {})()\n");
+  let r = runTool("verify.mjs", ["--root", root]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /dist\/tools\/stray\.js is not a declared module: it is stale/);
+  const root2 = scratchRepo(t);
+  rmSync(chModule(root2, "company"));
+  r = runTool("verify.mjs", ["--root", root2]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /dist\/tools\/company\.js is missing: run npm run build/);
 });

@@ -67,6 +67,7 @@ var __dom = (function () {
     if (tag === "FOOTER") return "contentinfo";
     if (tag === "FORM") return "form";
     if (tag === "SECTION") return el.hasAttribute("aria-label") || el.hasAttribute("aria-labelledby") ? "region" : null;
+    if (tag === "TH" && String(el.getAttribute("scope") || "").toLowerCase() === "row") return "rowheader";
     return Object.prototype.hasOwnProperty.call(TAG_ROLES, tag) ? TAG_ROLES[tag] : null;
   }
 
@@ -113,9 +114,16 @@ var __dom = (function () {
     return norm(el.getAttribute("title")) || norm(el.getAttribute("placeholder"));
   }
 
+  /* A RegExp is recognised by its internal class rather than instanceof, so
+     one made in another realm (an iframe, or the agent's own evaluation
+     context) still counts. lastIndex is reset first because a g or y flag
+     makes test() stateful, which would skip every other matching element. */
   function nameMatches(actual, want, exact) {
     if (want === undefined || want === null) return true;
-    if (want instanceof RegExp) return want.test(actual);
+    if (Object.prototype.toString.call(want) === "[object RegExp]") {
+      want.lastIndex = 0;
+      return want.test(actual);
+    }
     var a = norm(actual).toLowerCase();
     var w = norm(want).toLowerCase();
     return exact === false ? a.indexOf(w) !== -1 : a === w;
@@ -147,7 +155,9 @@ var __dom = (function () {
       var el = all[i];
       if (roleOf(el) !== want) continue;
       if (!o.includeHidden && isHidden(el)) continue;
-      if (!nameMatches(accName(el), accessibleName, o.exact)) continue;
+      /* accName reads innerText, which forces layout: only compute it when a
+         name was asked for. */
+      if (accessibleName !== undefined && accessibleName !== null && !nameMatches(accName(el), accessibleName, o.exact)) continue;
       out.push(el);
     }
     return out;

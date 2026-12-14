@@ -1,0 +1,15 @@
+{
+  "domain": "find-and-update.company-information.service.gov.uk",
+  "version": "1.1.1",
+  "matches": ["find-and-update.company-information.service.gov.uk"],
+  "summary": "Read the Companies House register from one tab: company, officers, controllers, filings, accounts and a company network (read-only)",
+  "reads": ["more"],
+  "writes": [],
+  "modules": [
+    { "name": "company", "summary": "Company overview, filing history and latest accounts", "reads": ["getCompany", "listFilings", "latestAccounts"], "writes": [] },
+    { "name": "people", "summary": "Officers, controllers, an officer's appointments and officer search", "reads": ["listOfficers", "listControllers", "getOfficerAppointments", "findOfficerRecords"], "writes": [] },
+    { "name": "network", "summary": "Map a company's controller chain, officers and their other appointments", "reads": ["mapNetwork"], "writes": [] }
+  ],
+  "requiresAuth": false,
+  "maxDistBytes": 9000
+}
