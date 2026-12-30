@@ -1,0 +1,12 @@
+{
+  "name": "agent-helpers",
+  "owner": { "name": "Andy Copland" },
+  "description": "The agent-helpers skill, served from the registry's own repository",
+  "plugins": [
+    {
+      "name": "agent-helpers",
+      "source": "./",
+      "description": "Use pinned, hash-verified JavaScript helpers to work on a web page alongside a person, and build new helpers for the registry"
+    }
+  ]
+}

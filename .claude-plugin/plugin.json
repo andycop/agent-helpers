@@ -1,0 +1,8 @@
+{
+  "name": "agent-helpers",
+  "description": "Use pinned, hash-verified JavaScript helpers to work on a web page alongside a person, and build new helpers for the registry",
+  "author": { "name": "Andy Copland" },
+  "homepage": "https://github.com/andycop/agent-helpers",
+  "license": "MIT",
+  "skills": ["./skill"]
+}

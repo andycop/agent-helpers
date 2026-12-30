@@ -16,7 +16,7 @@ hash changed. The first one is `_assist`: `pin`, `unpin`, `clear`, `list`,
 `changes`, a port of the pins in Andy's agent-framework, with two modules:
 `forms` (`listForms`, `getFields`, `more`) and `fill` (`propose`,
 `write.fill`, `write.applyProposal`), which never submit. The skill's `pin.env`
-does not reach it yet (item 1 below).
+reaches it since the pin moved (item 1 below).
 
 **2026-12-30: generic helpers are offered on every site.** A lookup by
 hostname in `agent-fetch.sh` now also prints one `HELPERS_ANY_HOST` line per
@@ -132,14 +132,20 @@ Not verified:
   tool reference instead.
 - Focus and visibility signals in agent tabs are unreliable.
 
+**2026-12-30: plugin.** The repo is its own Claude Code plugin marketplace:
+`.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json`, with the
+plugin's `skills` path set to `./skill`. Install with
+`/plugin install agent-helpers --marketplace andycop/agent-helpers#generic-helpers`
+(drop the `#generic-helpers` once the branch is merged to `main`). The skill
+is then `agent-helpers:agent-helpers`.
+
 ## Open items
 
 Decisions waiting on Andy:
 
-1. Push this work and move `skill/agent-helpers/pin.env` to the new commit.
-   Until then the skill only finds the Ideas Canvas helper unless
-   `AGENT_HELPERS_BASE_URL` points at a local copy. Do not change `pin.env`
-   without Andy.
+1. Done 2026-12-30 (Andy): pushed, and `skill/agent-helpers/pin.env` moved
+   to the commit that holds generic helpers and local addresses. Moving the
+   pin again stays Andy's decision.
 2. Whether the repo goes back to private (pinned fetch would then need
    another route).
 3. Done 2026-12-30: `cgamanagement.co.uk` is now 1.1.0.

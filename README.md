@@ -291,6 +291,16 @@ Security reasoning, honestly:
   an agent sees `eval-blocked` depends on how its tool evaluates; the test
   runs the snippet from a page script to show the blocked case.
 
+## Install the skill
+
+In Claude Code the repository is its own plugin marketplace:
+
+```
+/plugin install agent-helpers --marketplace andycop/agent-helpers
+```
+
+The skill is then available as `agent-helpers:agent-helpers`.
+
 ## How an agent consumes it
 
 The loop (spec section 6), with steps 3 to 6 done by `tools/agent-fetch.sh` in
