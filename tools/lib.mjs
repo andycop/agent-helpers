@@ -262,11 +262,23 @@ export function canonicalJSON(v) {
 // its own, because each is typed into the page on its own.
 // ---------------------------------------------------------------------------
 
+// A site helper is named by its hostname. A generic helper works on any site,
+// so it is named by an id that starts with an underscore: an underscore can
+// never appear in a hostname, so an id cannot collide with a site. The one
+// other underscore directory is _lib, the shared source files.
+export const LIB_DIR = "_lib";
+export const isGeneric = (domain) => domain.startsWith("_");
+
+// Two unrelated hosts the build installs a generic helper on. It has no
+// matches list to take a host from, and no foreign host to be inert on.
+export const PROBE_HOSTS = Object.freeze(["www.first-site.example", "intranet.other.test"]);
+export const hostsFor = (meta) => (meta.anyHost ? PROBE_HOSTS : meta.matches);
+
 export function helperDomains(root) {
   const dir = join(root, "helpers");
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
-    .filter((d) => !d.startsWith("_") && !d.startsWith(".") && statSync(join(dir, d)).isDirectory())
+    .filter((d) => d !== LIB_DIR && !d.startsWith(".") && statSync(join(dir, d)).isDirectory())
     .sort();
 }
 
@@ -375,6 +387,9 @@ export function buildDist(root, domain, module) {
   if (!existsSync(srcPath)) throw new BuildError(`${srcFile}: missing`);
   const src = readText(srcPath);
   const marker = parseMarker(src, srcFile, module ? "module" : "core");
+  if (isGeneric(domain) && marker.files.includes("sameorigin.js")) {
+    throw new BuildError(`${srcFile}: a generic helper must not inline _lib/sameorigin.js: it runs on any site, so it makes no network request at all`);
+  }
 
   const findings = lint(src, srcFile);
   let libText = "";
@@ -428,7 +443,13 @@ export function loadMeta(root, domain) {
   const errors = validateSchema(meta, loadSchema(root, "helper-meta.schema.json"));
   if (errors.length) throw new BuildError(`${file}: fails helper-meta.schema.json:\n  ${errors.join("\n  ")}`);
   if (meta.domain !== domain) throw new BuildError(`${file}: domain "${meta.domain}" must equal the directory name "${domain}"`);
-  if (!meta.matches.includes(domain)) throw new BuildError(`${file}: matches must include the domain itself`);
+  if (isGeneric(domain)) {
+    if (meta.anyHost !== true) throw new BuildError(`${file}: "${domain}" starts with an underscore, so it is a generic helper and needs "anyHost": true`);
+    if (meta.matches.length) throw new BuildError(`${file}: a generic helper works on any host, so matches must be []`);
+    if (meta.pathPrefix !== undefined) throw new BuildError(`${file}: a generic helper cannot have a pathPrefix`);
+  } else if (meta.anyHost !== undefined) {
+    throw new BuildError(`${file}: only a generic helper (an id that starts with an underscore) may set anyHost`);
+  } else if (!meta.matches.includes(domain)) throw new BuildError(`${file}: matches must include the domain itself`);
 
   // Modules: unique names, not the reserved core unit name, tools that no
   // other module or the core already declares, and exactly one src file each.
@@ -558,6 +579,10 @@ export function checkMetaAgainstDist(root, domain, meta, files) {
       if (got === undefined) problems.push(`${file} does not declare var ${name}`);
       else if (!sameList(got, value)) problems.push(`${file} var ${name} = ${JSON.stringify(got)} but meta.json has ${JSON.stringify(value)}`);
     }
+    // A generic helper says so in its own source; a site helper must not.
+    if ((staticConst(src, "ANY_HOST") ?? false) !== (meta.anyHost ?? false)) {
+      problems.push(meta.anyHost ? `${file} must declare var ANY_HOST = true (meta.json has anyHost)` : `${file} declares var ANY_HOST but meta.json has no anyHost`);
+    }
     const prefix = staticConst(src, "PATH_PREFIX");
     if ((prefix ?? null) !== (meta.pathPrefix ?? null)) {
       problems.push(`${file} var PATH_PREFIX = ${JSON.stringify(prefix)} but meta.json pathPrefix is ${JSON.stringify(meta.pathPrefix)}`);
@@ -576,7 +601,8 @@ export function checkMetaAgainstDist(root, domain, meta, files) {
     }
   };
   const goodPath = meta.pathPrefix || "/";
-  for (const host of meta.matches) {
+  const hosts = hostsFor(meta);
+  for (const host of hosts) {
     const ctx = makeContext({ hostname: host, pathname: goodPath });
     const res = run(dist, ctx);
     if (!res || res.ok !== true) {
@@ -627,8 +653,9 @@ export function checkMetaAgainstDist(root, domain, meta, files) {
   }
 
   // Behavioural guard checks: every file is inert on a host not in matches
-  // and, when a prefix is declared, on a path outside it (R4).
-  const outsiders = [{ hostname: "not-a-match.invalid", pathname: goodPath }];
+  // and, when a prefix is declared, on a path outside it (R4). A generic
+  // helper has no foreign host: the loop above installed it on two instead.
+  const outsiders = meta.anyHost ? [] : [{ hostname: "not-a-match.invalid", pathname: goodPath }];
   if (meta.pathPrefix && meta.pathPrefix !== "/") outsiders.push({ hostname: meta.matches[0], pathname: "/" });
   for (const o of outsiders) {
     for (const [name, text] of [[undefined, dist], ...mods.map((m) => [m.name, modDists[m.name]])]) {
@@ -642,10 +669,10 @@ export function checkMetaAgainstDist(root, domain, meta, files) {
   // A module without its core, or with a core of another version, refuses
   // and leaves the page as it was.
   for (const mod of mods) {
-    const ctx = makeContext({ hostname: meta.matches[0], pathname: goodPath });
+    const ctx = makeContext({ hostname: hosts[0], pathname: goodPath });
     const res = run(modDists[mod.name], ctx, mod.name);
     if (!res || res.reason !== "no-core" || ctx.__agentHelpers !== undefined) problems.push(`module ${mod.name} without the core: expected no-core, got ${JSON.stringify(res)}`);
-    const ctx2 = makeContext({ hostname: meta.matches[0], pathname: goodPath });
+    const ctx2 = makeContext({ hostname: hosts[0], pathname: goodPath });
     const other = { __meta: { domain, version: "0.0.0-other", reads: [], writes: [], help: () => "x" } };
     Object.defineProperty(other, "__core", { value: {} });
     Object.defineProperty(other, "__register", { value: () => ({ ok: true }) });
@@ -664,7 +691,7 @@ export function checkMetaAgainstDist(root, domain, meta, files) {
 // { core, modules: { name: text } }; run after checkMetaAgainstDist.
 export function helpTexts(domain, meta, files) {
   const fresh = () => {
-    const ctx = makeContext({ hostname: meta.matches[0], pathname: meta.pathPrefix || "/" });
+    const ctx = makeContext({ hostname: hostsFor(meta)[0], pathname: meta.pathPrefix || "/" });
     runDist(files.core, ctx, distRelPath(domain));
     const api = ctx.__agentHelpers && ctx.__agentHelpers[domain];
     if (!api) throw new BuildError(`${distRelPath(domain)}: does not install, so its help cannot be read`);
@@ -708,6 +735,7 @@ export function entryFromMeta(meta, coreBytes, moduleBytes = {}, help = { core: 
     modules,
     requiresAuth: meta.requiresAuth
   };
+  if (meta.anyHost) e.anyHost = true;
   if (meta.pathPrefix) e.pathPrefix = meta.pathPrefix;
   return e;
 }

@@ -56,6 +56,7 @@ mean, or ask them to move their tab into your group.
    (`wrong-host`), so navigate your tab to the site before step 3. Set up
    the browser tools however your environment requires; this skill adds
    nothing to that.
+   A generic helper (an id that starts with `_`) installs on any site.
 1. **Look up and verify** (shell). `<skill>` is this skill's folder.
    ```sh
    set -a; . <skill>/pin.env; set +a

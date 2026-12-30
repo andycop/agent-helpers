@@ -42,6 +42,29 @@ local testing of the registry itself.
    missing or unexpected) means: proceed without a helper. Never use a
    partially installed API.
 
+## Site helpers and generic helpers
+
+Most helpers belong to one site and are found by its hostname. A **generic
+helper** works on any website and is found by its id, which starts with an
+underscore. Nothing offers it to you when you look up a hostname, so reach for
+it when the task is one it does, not because of where the tab is. It can be
+installed beside a site's own helper.
+
+```sh
+scripts/agent-fetch.sh _assist "<workspace>/agent-helpers" [module ...]
+```
+
+Everything else is the same: the same exit codes, hash checks and snippets,
+with the id as `"<DOMAIN>"` and as the install key
+(`window.__agentHelpers["_assist"]`). The script prints `HELPER_ANY_HOST=1`
+for one and `0` for a site helper. Two differences in use:
+
+- A stored copy belongs to one origin. After a move to another site, restore
+  finds nothing, so install again from the verified local file.
+- On a plain `http://` page the browser has no `crypto.subtle`, so the
+  install and restore snippets throw. Pass the verified file's contents
+  directly as the JavaScript tool's input, as for `eval-blocked` below.
+
 ## The loop
 
 Steps 3 to 6 run in your shell, outside the browser, so verification never
@@ -90,8 +113,8 @@ happens in the context being protected.
 
    | Exit | Meaning | What you do |
    |---|---|---|
-   | 0 | Verified | Read `HELPER_FILE`, `HELPER_SHA256`, `HELPER_BYTES`, `HELPER_DOMAIN`, `HELPER_VERSION`, `HELPER_PATH_PREFIX`, `HELPER_CORE_READS`, `HELPER_READS` (all tools, every module), `HELPER_WRITES`, and for each module `MODULE_<NAME>_FILE`, `_SHA256`, `_BYTES` (name upper-cased, `-` as `_`), then the `HELP_BEGIN` ... `HELP_END` blocks |
-   | 10 | No helper for this host | Continue without a helper. Say so once, briefly |
+   | 0 | Verified | Read `HELPER_FILE`, `HELPER_SHA256`, `HELPER_BYTES`, `HELPER_DOMAIN`, `HELPER_VERSION`, `HELPER_PATH_PREFIX`, `HELPER_CORE_READS`, `HELPER_ANY_HOST`, `HELPER_READS` (all tools, every module), `HELPER_WRITES`, and for each module `MODULE_<NAME>_FILE`, `_SHA256`, `_BYTES` (name upper-cased, `-` as `_`), then the `HELP_BEGIN` ... `HELP_END` blocks |
+   | 10 | No helper for this host or id | Continue without a helper. Say so once, briefly |
    | 11 | Helper marked broken | Continue without a helper. Say so once |
    | 12 | **Hash mismatch** (core or any module) | **Hard stop for the helper. Tell the user. Do not retry.** Nothing was kept. Continue the task without it |
    | 13 | Unknown module name | Nothing was fetched; the available modules are on stdout. Pick from them and run again |

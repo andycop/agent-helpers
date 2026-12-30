@@ -31,6 +31,13 @@ Two ways a helper can work across pages:
   One tool call can replace several navigations, and the user's tab stays
   where it is.
 
+**Site helpers and generic helpers.** A site helper is named by its hostname
+and works there only. A generic helper works on any website: its id starts
+with an underscore (never valid in a hostname, so an id and a site cannot
+collide), its `meta.json` has `"anyHost": true` and `"matches": []`, and it
+is fetched by that id when the task calls for it, never by hostname. It holds
+no knowledge of any site and makes no network request.
+
 **Output-size cap.** Tool results go straight into the agent's context, and
 browser tools cut long results, so a helper keeps each result's JSON small.
 Longer results are paged: the first part carries `part: 1, parts: N`, and
@@ -58,7 +65,7 @@ below.
 - **R1** The visited domain is an index key, never a source: nothing is loaded from the site being automated.
 - **R2** The trust anchor is a full 40-character commit SHA in the agent's own config; never a branch or tag.
 - **R3** The sha256 of each dist file is checked before evaluation; a mismatch is a hard stop reported to the user.
-- **R4** Every helper asserts its own hostname (and path prefix) and is inert anywhere else.
+- **R4** A site helper asserts its own hostname (and path prefix) and is inert anywhere else. A generic helper runs anywhere, so it carries no site knowledge and no network access, and is listed with `anyHost` in the manifest.
 - **R5** Helpers never contact a third party (lint in `tools/build.mjs`; the only network call allowed is the same-origin wrapper `_lib/sameorigin.js`).
 - **R6** Helpers never touch credentials, cookies or browser storage (lint in `tools/build.mjs`).
 - **R7** Reads sit on the API root, writes under `api.write.*`; the agent asks the user before any write.
@@ -79,7 +86,8 @@ helpers/<domain>/src/index.js authored helper, or its core
 helpers/<domain>/src/tools/<module>.js  authored module (optional)
 helpers/<domain>/dist/index.js generated: _lib inlined, comments stripped; this is what agents fetch
 helpers/<domain>/dist/tools/<module>.js generated module
-helpers/<domain>/contract.test.mjs  live-site contract test
+helpers/<domain>/contract.test.mjs  live-site contract test (site helpers only)
+helpers/_<id>/                a generic helper: same layout, no contract test (it has no live site)
 tools/build.mjs, verify.mjs   build and consistency check (zero dependencies)
 tools/lib.mjs                 shared build/verify code (addition)
 tools/strip.mjs               comment and whitespace stripper for dist (addition)
@@ -165,6 +173,13 @@ Notes on the build:
   `helpers/_lib/sameorigin.js` only, and in a dist only as many times as the
   inlined wrapper itself uses it, so the same call in a helper's own src
   still fails the build (tested).
+- **Generic helpers.** The build requires `anyHost: true`, empty `matches` and
+  no `pathPrefix` exactly when the id starts with an underscore (`_lib` is
+  reserved), and `var ANY_HOST = true;` in the core and every module; it
+  refuses `ANY_HOST` or `anyHost` in a site helper. In place of the check
+  that a helper is inert on a foreign host, it installs a generic helper on
+  two unrelated hosts. A generic helper that inlines `_lib/sameorigin.js`, in
+  its core or a module, fails the build.
 - `meta.json` must agree with the helper's own constants and with what the
   built dist really exposes (checked by running it in `node:vm`), or the build
   fails.
@@ -210,7 +225,8 @@ How a module attaches to its core at runtime (`_lib/register.js`,
 properties to its api, `__core` (one object of shared internals, documented
 in the core's src) and `__register(name, reads, writes, help)`. A module
 checks its own `MATCHES` (and path prefix) and returns `wrong-host`
-elsewhere; returns `no-core` if the core is not installed and
+elsewhere (a generic helper's module passes the tab's own hostname, so it runs
+on any page that has one); returns `no-core` if the core is not installed and
 `core-version` if the core's version differs from its own; otherwise it
 calls `__register`, which adds its tools and returns
 `{ ok: true, module, added }`. `__meta.reads`, `__meta.writes`,
@@ -224,7 +240,10 @@ a core and modules of the same version, which the version check enforces.
 
 `skill/agent-helpers/snippets/` holds three templates for the agent's
 browser JavaScript tool. They are agent-side code, not helpers: helpers
-never touch storage, and the R6 lint is unchanged. Placeholders are marked
+never touch storage, and the R6 lint is unchanged. `<domain>` is the
+install key, so a generic helper's id works in all three. Storage is per
+origin: on a new site there is no stored copy, and the agent installs again.
+Placeholders are marked
 `"<DOMAIN>"`, `"<UNIT>"`, `"<SHA256>"`, `"<MODULE>"` and `<SOURCE>`. The
 templates contain no backtick except install's one `String.raw` wrapper,
 and no `${`.
@@ -274,6 +293,7 @@ the agent's shell, outside the browser:
    for `www.` hosts; `agent-fetch.sh` prints it as `HELPER_DOMAIN`.)
 3. Fetch `manifest.json` from the pinned SHA.
 4. Look up the hostname by exact match. No entry or `broken`: continue without a helper.
+   A generic helper is fetched by its id when the task calls for it, whatever the site.
 5. Fetch the entry's `path`, and each module the agent chose, from the same SHA.
 6. Check every sha256. Any mismatch: abort, tell the user, never evaluate,
    keep nothing.
@@ -293,11 +313,12 @@ AGENT_HELPERS_SHA=<40-hex commit sha> \
   tools/agent-fetch.sh find-and-update.company-information.service.gov.uk ./.agent-fetch company network
 ```
 
-Usage: `agent-fetch.sh <host> <outdir> [module ...]`. Every file is
+Usage: `agent-fetch.sh <host | _generic-id> <outdir> [module ...]`. Every file is
 downloaded under a temporary name and verified before any is kept. stdout:
 `HELPER_FILE`, `HELPER_DOMAIN`, `HELPER_VERSION`, `HELPER_PATH_PREFIX`,
 `HELPER_SHA256`, `HELPER_BYTES`, `HELPER_READS` (union), `HELPER_WRITES`
-(union), `HELPER_CORE_READS`, one `HELPER_MODULES_AVAILABLE=name bytes reads
+(union), `HELPER_CORE_READS`, `HELPER_ANY_HOST` (1 for a generic helper, 0
+for a site helper), one `HELPER_MODULES_AVAILABLE=name bytes reads
 summary` line per module (one empty line for a single-file helper), and per
 requested module `MODULE_<NAME>_FILE`, `_SHA256`, `_BYTES` (upper case, `-`
 as `_`); then, after all `KEY=value` lines, the tool reference of the core and

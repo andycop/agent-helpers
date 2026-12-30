@@ -1,0 +1,13 @@
+{
+  "domain": "_generic",
+  "version": "1.0.0",
+  "anyHost": true,
+  "matches": [],
+  "summary": "Fixture: a generic helper, a core with one read and a module with one read",
+  "reads": ["ping"],
+  "writes": [],
+  "modules": [
+    { "name": "extra", "summary": "Fixture module", "reads": ["pong"], "writes": ["write.poke"] }
+  ],
+  "requiresAuth": false
+}

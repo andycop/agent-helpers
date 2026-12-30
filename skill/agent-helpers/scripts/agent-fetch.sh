@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # tools/agent-fetch.sh - agent-side loop steps 3 to 6 (spec section 6).
 #
-# Fetch manifest.json from a pinned commit, look up a hostname, fetch the
-# helper's core file and any named tool modules from the same commit, and
+# Fetch manifest.json from a pinned commit, look up a hostname (or a generic
+# helper by its id, such as _assist), fetch the helper's core file and any named tool modules from the same commit, and
 # verify the sha256 of every file before anything evaluates it. Runs in the
 # agent's shell, outside the browser, so verification never happens in the
 # context being protected.
 #
-# Usage: agent-fetch.sh <hostname> <output-dir> [module ...]
+# Usage: agent-fetch.sh <hostname | _generic-id> <output-dir> [module ...]
+#
+# A first argument that starts with an underscore names a generic helper: one
+# that works on any website. It is looked up by its manifest key only. A
+# hostname never finds a generic helper, and an id never finds a site's.
 #
 # With no module names only the core is fetched. HELPER_MODULES_AVAILABLE
 # (below) lists every module with its size, so an agent can choose which to
@@ -27,7 +31,7 @@
 #   3   pin refused: AGENT_HELPERS_SHA is not a full 40-hex commit SHA (R2)
 #   4   download failed (manifest or a helper file)
 #   5   manifest unusable (not JSON, wrong schemaVersion, malformed entry)
-#   10  no manifest entry for this hostname
+#   10  no manifest entry for this hostname or generic id
 #   11  entry status is "broken"
 #   12  HASH MISMATCH on any file: hard stop. Nothing fetched is kept. Do not
 #       evaluate, do not retry, tell the user (R3)
@@ -45,6 +49,7 @@
 #   HELPER_READS=<comma-separated read tools of the whole helper>
 #   HELPER_WRITES=<comma-separated write tools of the whole helper>
 #   HELPER_CORE_READS=<comma-separated read tools the core alone installs>
+#   HELPER_ANY_HOST=<1 for a generic helper, 0 for a site helper>
 #   HELPER_MODULES_AVAILABLE=<name> <bytes> <tools> <summary>
 #       one line per module; tools comma-separated (writes as write.x, "-"
 #       for none); a single empty value when the helper has no modules
@@ -84,7 +89,7 @@ die() {
 }
 
 if [ "$#" -lt 2 ]; then
-  die "$EXIT_USAGE" "usage: agent-fetch.sh <hostname> <output-dir> [module ...]"
+  die "$EXIT_USAGE" "usage: agent-fetch.sh <hostname | _generic-id> <output-dir> [module ...]"
 fi
 
 host=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
@@ -92,8 +97,9 @@ outdir=$2
 shift 2
 
 host_re='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
-if ! [[ $host =~ $host_re ]]; then
-  die "$EXIT_USAGE" "not a plain hostname: $host"
+id_re='^_[a-z][a-z0-9-]*$'
+if ! [[ $host =~ $host_re || $host =~ $id_re ]]; then
+  die "$EXIT_USAGE" "not a plain hostname or a generic helper id: $host"
 fi
 module_re='^[a-z][a-z0-9]*(-[a-z0-9]+)*$'
 wanted=()
@@ -159,9 +165,9 @@ fetch "$base/manifest.json" "$manifest.tmp" 2>/dev/null || {
 }
 mv "$manifest.tmp" "$manifest"
 
-# Step 4: exact hostname lookup. The node script exits 10 (no entry), 5
+# Step 4: exact lookup, by hostname or by generic id. The node script exits 10 (no entry), 5
 # (unusable manifest) or 13 (a requested module is not in the entry). It
-# prints 10 fields, one per line, then one tab-separated line per module:
+# prints 11 fields, one per line, then one tab-separated line per module:
 # name, path, sha256, bytes, tools, summary, requested (1 or 0).
 set +e
 lookup=$(node - "$manifest" "$host" "${wanted[@]}" <<'NODE'
@@ -170,16 +176,20 @@ const [file, host, ...wanted] = process.argv.slice(2);
 let m;
 try { m = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { console.error("manifest is not valid JSON"); process.exit(5); }
 if (!m || m.schemaVersion !== 1 || !m.helpers || typeof m.helpers !== "object") { console.error("manifest has an unexpected shape or schemaVersion"); process.exit(5); }
-const hits = Object.entries(m.helpers).filter(([, e]) => e && Array.isArray(e.matches) && e.matches.includes(host));
+// A generic id is a key; a hostname is looked up in matches, and only among
+// the entries that are not generic, whatever their matches say.
+const generic = (k) => k.startsWith("_");
+const hits = Object.entries(m.helpers).filter(([k, e]) => e && (generic(host) ? k === host : !generic(k) && Array.isArray(e.matches) && e.matches.includes(host)));
 if (hits.length === 0) process.exit(10);
 if (hits.length > 1) { console.error("more than one manifest entry matches " + host); process.exit(5); }
 const [key, e] = hits[0];
-const dir = /^(helpers\/[a-z0-9]+([.-][a-z0-9]+)*\/dist\/)index\.js$/.exec(typeof e.path === "string" ? e.path : "");
+const dir = /^(helpers\/(?:[a-z0-9]+(?:[.-][a-z0-9]+)*|_[a-z][a-z0-9-]*)\/dist\/)index\.js$/.exec(typeof e.path === "string" ? e.path : "");
 const hash = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
 const size = (b) => Number.isInteger(b) && b > 0;
 const list = (a) => Array.isArray(a) && a.every((x) => typeof x === "string");
 const mods = e.modules === undefined ? {} : e.modules;
-let ok = !!dir && hash(e.sha256) && size(e.bytes)
+let ok = !!dir && (generic(key) ? e.anyHost === true && dir[1] === "helpers/" + key + "/dist/" && Array.isArray(e.matches) && !e.matches.length : e.anyHost === undefined)
+  && hash(e.sha256) && size(e.bytes)
   && typeof e.version === "string" && (e.status === "ok" || e.status === "broken")
   && list(e.reads) && list(e.writes) && (e.coreReads === undefined || list(e.coreReads))
   && (e.pathPrefix === undefined || typeof e.pathPrefix === "string")
@@ -191,7 +201,7 @@ for (const [n, x] of ok ? Object.entries(mods) : []) {
 }
 if (!ok) { console.error("manifest entry " + key + " is malformed"); process.exit(5); }
 const clean = (s) => String(s).replace(/[\r\n\t]/g, " ");
-const out = [key, e.path, e.sha256, e.bytes, e.version, e.status, e.pathPrefix || "", e.reads.join(","), e.writes.join(","), (e.coreReads || e.reads).join(",")].map(clean);
+const out = [key, e.path, e.sha256, e.bytes, e.version, e.status, e.pathPrefix || "", e.reads.join(","), e.writes.join(","), (e.coreReads || e.reads).join(","), e.anyHost ? 1 : 0].map(clean);
 for (const [n, x] of Object.entries(mods)) {
   out.push([n, x.path, x.sha256, x.bytes, [...x.reads, ...x.writes].join(",") || "-", x.summary, wanted.includes(n) ? 1 : 0].map(clean).join("\t"));
 }
@@ -218,13 +228,14 @@ prefix=${f[6]:-}
 reads=${f[7]:-}
 writes=${f[8]:-}
 core_reads=${f[9]:-}
+any_host=${f[10]}
 
 # Modules: what is on offer (printed below in every case) and what was asked for.
 available=()
 mod_names=()
 mod_paths=()
 mod_hashes=()
-for line in "${f[@]:10}"; do
+for line in "${f[@]:11}"; do
   IFS=$'\t' read -r m_name m_path m_sha m_bytes m_tools m_summary m_wanted <<<"$line"
   available+=("$m_name $m_bytes $m_tools $m_summary")
   if [ "$m_wanted" = 1 ]; then
@@ -303,6 +314,7 @@ printf 'HELPER_BYTES=%s\n' "$(size_of "${dests[0]}")"
 printf 'HELPER_READS=%s\n' "$reads"
 printf 'HELPER_WRITES=%s\n' "$writes"
 printf 'HELPER_CORE_READS=%s\n' "$core_reads"
+printf 'HELPER_ANY_HOST=%s\n' "$any_host"
 print_available
 for i in "${!mod_names[@]}"; do
   var=$(printf '%s' "${mod_names[$i]}" | tr '[:lower:]-' '[:upper:]_')

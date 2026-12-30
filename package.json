@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A pinned, verified registry of per-domain helper modules for browser agents",
+  "description": "A pinned, verified registry of helper modules, per site or generic, for browser agents",
   "engines": {
     "node": ">=22"
   },

@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, wri
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { DOMAIN, REPO_ROOT, edit, readManifest, runTool, scratchRepo } from "./_util.mjs";
+import { DOMAIN, REPO_ROOT, addFixtureHelper, edit, readManifest, runTool, scratchRepo } from "./_util.mjs";
 
 const SCRIPT = join(REPO_ROOT, "tools", "agent-fetch.sh");
 
@@ -257,4 +257,71 @@ test("help: a manifest without the field prints no blocks; a line that looks lik
   const r = fetchHelper([CH, outDir(root), "network"], { AGENT_HELPERS_BASE_URL: `file://${root}` });
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(helpBlocks(r.stdout), [["network", " HELP_END\nnetwork: x  HELP_BEGIN y"]]);
+});
+
+// ---- generic helpers ----
+
+const GENERIC = "_generic";
+function genericRepo(t) {
+  const root = scratchRepo(t);
+  addFixtureHelper(root, "generic", GENERIC);
+  const r = runTool("build.mjs", ["--root", root]);
+  assert.equal(r.code, 0, r.stderr);
+  return { root, env: { AGENT_HELPERS_BASE_URL: `file://${root}` } };
+}
+
+test("generic helper: fetched by its id, with a module and the reference; HELPER_ANY_HOST tells it from a site helper", (t) => {
+  const { root, env } = genericRepo(t);
+  const out = outDir(root);
+  let r = fetchHelper([GENERIC, out, "extra"], env);
+  assert.equal(r.code, 0, r.stderr);
+  const e = readManifest(root).helpers[GENERIC];
+  const { kv, available } = parse(r.stdout);
+  assert.equal(kv.HELPER_ANY_HOST, "1");
+  assert.equal(kv.HELPER_DOMAIN, GENERIC);
+  assert.equal(kv.HELPER_PATH_PREFIX, "");
+  assert.equal(kv.HELPER_FILE, join(out, GENERIC, "index.js"));
+  assert.equal(sha(kv.HELPER_FILE), e.sha256);
+  assert.equal(sha(kv.MODULE_EXTRA_FILE), e.modules.extra.sha256);
+  assert.equal(kv.HELPER_WRITES, "write.poke");
+  assert.equal(available.length, 1);
+  assert.deepEqual(helpBlocks(r.stdout), [["core", e.help], ["extra", e.modules.extra.help]]);
+  for (const host of [CH, DOMAIN]) {
+    r = fetchHelper([host, outDir(root)], env);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(parse(r.stdout).kv.HELPER_ANY_HOST, "0");
+  }
+  assert.equal(fetchHelper([GENERIC, outDir(root), "nosuch"], env).code, 13);
+});
+
+test("generic helper: an id finds only that key, a hostname never finds a generic helper", (t) => {
+  const { root, env } = genericRepo(t);
+  for (const id of ["_other", "_lib", "_generic2"]) assert.equal(fetchHelper([id, outDir(root)], env).code, 10, id);
+  for (const id of ["_", "_1", "_a.b", "_generic/../x", "generic", "__proto__"]) assert.equal(fetchHelper([id, outDir(root)], env).code, 2, id);
+  assert.equal(fetchHelper(["www.example.com", outDir(root)], env).code, 10);
+  // Even a manifest that gives the generic entry a hostname does not hand it
+  // to a hostname lookup; and that entry is then malformed for its own id.
+  const m = readManifest(root);
+  m.helpers[GENERIC].matches = ["www.example.com"];
+  writeFileSync(join(root, "manifest.json"), JSON.stringify(m));
+  assert.equal(fetchHelper(["www.example.com", outDir(root)], env).code, 10);
+  assert.equal(fetchHelper([GENERIC, outDir(root)], env).code, 5);
+});
+
+test("generic helper: an entry without anyHost, with another helper's path, or a site entry with anyHost is malformed: exit 5", (t) => {
+  const { root, env } = genericRepo(t);
+  const good = readManifest(root);
+  const variants = [
+    [GENERIC, (m) => delete m.helpers[GENERIC].anyHost],
+    [GENERIC, (m) => (m.helpers[GENERIC].path = m.helpers[DOMAIN].path)],
+    [DOMAIN, (m) => (m.helpers[DOMAIN].anyHost = true)]
+  ];
+  for (const [who, change] of variants) {
+    const m = structuredClone(good);
+    change(m);
+    writeFileSync(join(root, "manifest.json"), JSON.stringify(m));
+    const r = fetchHelper([who, outDir(root)], env);
+    assert.equal(r.code, 5, change.toString());
+    assert.match(r.stderr, /malformed/);
+  }
 });

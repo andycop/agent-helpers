@@ -8,16 +8,20 @@
   "required": ["domain", "version", "matches", "summary", "reads", "writes", "requiresAuth"],
   "properties": {
     "domain": {
-      "description": "Must equal the directory name and appear in matches.",
-      "$ref": "#/$defs/hostname"
+      "description": "Must equal the directory name. A site helper's is a hostname and appears in matches; a generic helper's is an id that starts with an underscore (never valid in a hostname, so the two cannot collide).",
+      "$ref": "#/$defs/helperId"
+    },
+    "anyHost": {
+      "description": "Present, and true, exactly when the helper is generic: its domain starts with an underscore, matches is empty and it has no pathPrefix (tools/lib.mjs loadMeta enforces all four together).",
+      "const": true
     },
     "version": {
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
     },
     "matches": {
+      "description": "Exact hostname list. Empty for a generic helper, and only then.",
       "type": "array",
-      "minItems": 1,
       "uniqueItems": true,
       "items": { "$ref": "#/$defs/hostname" }
     },
@@ -86,6 +90,11 @@
     "hostname": {
       "type": "string",
       "pattern": "^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+    },
+    "helperId": {
+      "description": "A hostname, or a generic helper's id. _lib is reserved for the shared source files.",
+      "type": "string",
+      "pattern": "^(?:_(?!lib$)[a-z][a-z0-9-]*|(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63})$"
     }
   }
 }

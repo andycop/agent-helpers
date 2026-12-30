@@ -52,6 +52,25 @@ Content-Security-Policy header. Without `unsafe-eval`, the install and restore
 snippets may be blocked in some agent browsers, which favours reading by path
 over navigating and restoring.
 
+A fourth kind is the **generic helper**, for a job that is the same on every
+website (marking part of a page for the person, for example). Build one only
+when the code needs no knowledge of any site: no site's selectors, no site's
+paths, nothing that differs from page to page. Its rules:
+
+- Its id is `_` and a lower-case name (`_assist`), used as the directory name,
+  `domain` and install key. `_lib` is taken.
+- `meta.json` has `"anyHost": true` and `"matches": []`, and no `pathPrefix`.
+- The core and every module declare `var ANY_HOST = true;` and
+  `var MATCHES = [];`. The core has no host check; a module passes
+  `[location.hostname]` to `__module` in place of `MATCHES`.
+- No network at all: it may not inline `_lib/sameorigin.js`. The other lints
+  apply as usual. It may declare `write.*` tools.
+- It meets every kind of page, so it must not depend on the site's styles, must
+  work under a strict Content-Security-Policy, and must put back whatever it
+  touched when it is torn down.
+- It has no terms check and no live contract test, since it belongs to no
+  site. Its fixture pages stand in: include a hostile one.
+
 If you own the site, the best answer is usually not a helper at all: ship the
 API in the page (as the Ideas Canvas does) so nothing needs injecting. A
 registry helper earns its keep on sites you do not control.
@@ -104,7 +123,7 @@ Each injected file is one IIFE expression: no imports, no module syntax, no
 top-level await. It must:
 
 1. Check `location.hostname` (and `pathPrefix` if declared) before doing
-   anything, and return `{ ok: false, reason: "wrong-host" }` otherwise. A
+   anything (a generic helper has nothing to check, section 3), and return `{ ok: false, reason: "wrong-host" }` otherwise. A
    helper evaluated on the wrong site must be inert. Tools re-check at call
    time, because the tab may have moved.
 2. Install through `__guard.install`, which refuses an API whose tools do not
@@ -227,7 +246,7 @@ trade-off for the user, not something to hide inside the build.
   answered from a fixture or aborted. Write the pages yourself to reproduce
   the markup, including the awkward cases found in section 4. Do not commit
   copies of real pages or real people's names.
-- **Live contract test** (`contract.test.mjs`): shapes and loose invariants on
+- **Live contract test** (`contract.test.mjs`, site helpers only): shapes and loose invariants on
   long-lived public records, injecting `dist` as text exactly as an agent
   does. Keep it to a few dozen page loads, sequential, default user agent, no
   personal data in requests. Do not run write tools against live sites.

@@ -7,6 +7,13 @@ Spec: "agent-helpers - a pinned, verified helper registry for browser agents"
 product. The GitHub repo `andycop/agent-helpers` is currently public
 visibility because pinned fetches from raw.githubusercontent.com need it.
 
+**2026-12-30: generic helpers** (branch `generic-helpers`, local). A helper no
+longer has to belong to one site. An id that starts with an underscore names a
+helper that works on any website: `anyHost: true`, no `matches`, no network,
+fetched by id with `agent-fetch.sh _<id>`. The build, both schemas, verify,
+the fetch script and the skill all know about it; no existing helper's dist or
+hash changed.
+
 ## What this is
 
 A registry of small JavaScript helpers that a browser agent (Claude in Chrome)
@@ -114,6 +121,9 @@ Decisions waiting on Andy:
 3. Bump the `cgamanagement.co.uk` version.
 4. Whether `dist` should be made more readable.
 5. `maxDistBytes` stays at 9000 per file unless Andy agrees otherwise.
+6. The Outline spec's R4 needs the same generic-helper amendment as the README
+   (a site helper is inert elsewhere; a generic helper runs anywhere, with no
+   site knowledge and no network, and is listed with `anyHost`).
 
 Work candidates, in suggested order:
 

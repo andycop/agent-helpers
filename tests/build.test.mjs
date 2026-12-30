@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { BuildError, LINT_ALLOW, LINT_RULES, canonicalJSON, checkDistSize, checkPrintableEscapes, checkShape, helperDomains, lint, lintDist, makeContext, readText, runDist, stripJs } from "../tools/lib.mjs";
+import { BuildError, LINT_ALLOW, LINT_RULES, canonicalJSON, checkDistSize, checkPrintableEscapes, checkShape, helperDomains, hostsFor, lint, lintDist, makeContext, readText, runDist, stripJs } from "../tools/lib.mjs";
 import { DOMAIN, REPO_ROOT, addFixtureHelper, edit, readManifest, runTool, scratchRepo } from "./_util.mjs";
 
 const manifestPath = (root) => join(root, "manifest.json");
@@ -449,7 +449,7 @@ test("help: the manifest records each unit's help() from the built files, and ve
   // returns, and each module's is what it adds after the core's.
   for (const [domain, e] of Object.entries(m.helpers)) {
     const meta = JSON.parse(readFileSync(join(root, "helpers", domain, "meta.json"), "utf8"));
-    const ctx = makeContext({ hostname: meta.matches[0], pathname: meta.pathPrefix || "/" });
+    const ctx = makeContext({ hostname: hostsFor(meta)[0], pathname: meta.pathPrefix || "/" });
     runDist(readFileSync(join(root, e.path), "utf8"), ctx);
     const api = ctx.__agentHelpers[domain];
     assert.equal(e.help, api.__meta.help(), domain);
