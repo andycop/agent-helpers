@@ -65,8 +65,11 @@ mean, or ask them to move their tab into your group.
    them, never submitting.
    On `localhost` or an IP address, step 1 (exit 10) also prints
    `HELPERS_LOCAL`: site helpers that run on a local copy of their site. If the
-   page is one, run step 1 again with that key.
-1. **Look up and verify** (shell). `<skill>` is this skill's folder.
+   page is one, run step 1 again with that key; `HELPER_PATH_PREFIX` is
+   ignored on a local address.
+1. **Look up and verify** (shell). `<skill>` is this skill's folder. Load
+   `pin.env` in the same shell call as the script, every time: variables do
+   not last between calls.
    ```sh
    set -a; . <skill>/pin.env; set +a
    <skill>/scripts/agent-fetch.sh "<tab hostname>" "<workdir>/agent-helpers"
@@ -102,16 +105,19 @@ mean, or ask them to move their tab into your group.
    JSON.stringify(await window.__agentHelpers["<HELPER_DOMAIN>"].mapNetwork("00445790"))
    ```
    If a result has `parts` greater than 1, call `more(2)`, `more(3)` and so on
-   for the rest, one per tool call. Results are sized to survive the
-   JavaScript tool's output limit, so do not combine several calls into one
-   returned string.
+   for the rest, one per tool call. Helpers built to the registry's rules
+   page their results to fit the JavaScript tool's output limit (about 1,000
+   characters), so do not combine several calls into one returned string. A
+   few helpers do not page. If a result comes back cut, ask for less in the
+   page (map to the fields you need, or slice the list) and carry on.
 5. **After any navigation**, the helper is gone but its text is still in the
    tab. Run `snippets/restore.js` with the domain and the `[unit, sha256]`
    pairs (core first, hashes from step 1). It costs a few hundred tokens,
    against thousands to type the files again. Retype only what it reports as
    missing or mismatched.
-6. **When the task is done**, run `snippets/clear.js` to remove the stored
-   copies if the tab is staying open. Closing the tab clears them anyway.
+6. **When the task is done**, run `snippets/clear.js` once per installed
+   helper to remove the stored copies if the tab is staying open. Closing the
+   tab clears them anyway.
 
 When you report results, pass on the helper's own caveats: a "possibly the
 same person" flag is a likelihood, not a fact, and `truncated` or

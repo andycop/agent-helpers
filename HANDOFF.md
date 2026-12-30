@@ -36,6 +36,21 @@ of the `ideas-canvas` repo served as `localhost:8080` in Playwright: works on
 `demo/index.html`; the main `index.html` has no `window.ideas`, so there every
 tool returns `no-ideas-api`.
 
+**2026-12-30: first live test of the installed skill (Claude in Chrome).**
+Fixed since: `HELPERS_LOCAL` lines list the helper's tools, as
+`HELPERS_ANY_HOST` lines do; the skill says to load `pin.env` in the same shell
+call as the script every time, that the path prefix is ignored on a local
+address, that `clear.js` runs once per installed helper, that `__meta.modules`
+exists only on a helper with modules, and what to do when a result comes back
+cut. The skill's copy of the script reaches users with the next plugin update;
+no helper changed, so the pin need not move for it.
+
+The same test found that the Ideas Canvas helper's results are not paged:
+`listNodes()` on a 15-node canvas returned 1,784 characters, and the Chrome
+JavaScript tool cuts at about 1,000. Andy's decision (2026-12-30): leave that
+helper alone, because its tools are the app's own. The agent asks for less in
+the page instead (`references/using.md`, step 9).
+
 ## What this is
 
 A registry of small JavaScript helpers that a browser agent (Claude in Chrome)
@@ -52,7 +67,7 @@ improvising without it, setup included.
 
 | Helper | Version | Shape | Notes |
 |---|---|---|---|
-| `cgamanagement.co.uk` (Ideas Canvas) | 1.1.0 | one file, 17.0 KB | Wraps the page's own `window.ideas` API. Has `write.*` tools. Also runs on a local copy (`local`). |
+| `cgamanagement.co.uk` (Ideas Canvas) | 1.1.0 | one file, 17.0 KB | Wraps the page's own `window.ideas` API. Has `write.*` tools. Also runs on a local copy (`local`). Results are not paged, by decision (2026-12-30). |
 | `en.wikipedia.org` | 1.1.0 | core 21.4 KB + 3 modules | Parses pages. Predates the size and paging rules. |
 | `find-and-update.company-information.service.gov.uk` | 1.1.1 | core 8.9 KB + company, people, network | Reads same-origin pages without navigating. `mapNetwork` is the flagship tool. |
 | `www.gov.uk` | 2.0.0 | one file, 8,965 bytes | Reads the public Content API. 35 bytes under the limit. |

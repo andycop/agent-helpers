@@ -14,7 +14,8 @@ an accelerator, never a requirement.
   `main`. If it is not set, or not 40 lower-case hex characters, do not use
   helpers. Advancing the SHA is the user's decision, never yours.
 - Both values live in `pin.env` in the skill folder. Load it before running the
-  script: `set -a; . <skill>/pin.env; set +a`.
+  script, in the same shell call and every time, because variables do not
+  last from one shell call to the next: `set -a; . <skill>/pin.env; set +a`.
 - `scripts/agent-fetch.sh` in the skill folder does the fetching and checking.
 
 Never set `AGENT_HELPERS_BASE_URL`. It bypasses the pin and exists only for
@@ -65,7 +66,7 @@ helper is bound to one, so the answer is always exit 10, the list above, and
 the site helpers that also run on a local copy of their site:
 
 ```
-HELPERS_LOCAL=<key> <version> <core bytes> <summary>
+HELPERS_LOCAL=<key> <version> <core bytes> <core tools> <summary>
 ```
 
 The script cannot know what is running there; you can. If the page is a local
@@ -229,7 +230,8 @@ happens in the context being protected.
 8. **Confirm and learn.** Read
    `window.__agentHelpers["<HELPER_DOMAIN>"].__meta` and check `version`,
    `reads` and `writes`: they list the core's tools plus those of the modules
-   you loaded, and `__meta.modules` names those modules. Use the reference
+   you loaded. On a helper that has modules, `__meta.modules` names the loaded
+   ones; a one-file helper has no such field. Use the reference
    the script printed (step 3-6). Do not spend a call on `__meta.help()`:
    it returns the same text, but some browser tools block its output as
    looking like cookie or query-string data. An empty
@@ -250,6 +252,13 @@ happens in the context being protected.
    and only as far as you need. The next ordinary tool call discards the
    stored parts. `truncated` says why a listing stopped early (for example
    `budget-exhausted`, `rate-limited`).
+
+   The Ideas Canvas and Wikipedia helpers do not page, so a long result can
+   come back cut at about 1,000 characters. Ask for less in the page and carry
+   on, a slice at a time if need be:
+   ```js
+   JSON.stringify((await window.__agentHelpers["cgamanagement.co.uk"].listNodes()).nodes.slice(0, 15).map((n) => [n.id, n.parent, n.text]))
+   ```
 
    **Helpers that read the whole site from one tab.** Some helpers (for
    example the one for the Companies House register) work from any page on
@@ -277,7 +286,8 @@ happens in the context being protected.
    re-download unless the pin changed.
 
    To remove the stored copies (end of task, or before switching pins), run
-   `snippets/clear.js` with `"<DOMAIN>"` filled in.
+   `snippets/clear.js` with `"<DOMAIN>"` filled in, once per installed helper
+   (a site helper and `_assist` are two).
 
 10. **Writes.** Before any `write.*` call, tell the user exactly what will
     change (for example: "Add three nodes under 'Risks' on the canvas 'Q3

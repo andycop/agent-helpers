@@ -469,7 +469,7 @@ test("HELPERS_LOCAL: a local address lists the site helpers marked local, after 
   for (const host of ["localhost", "app.localhost", "192.168.1.20", "[::1]"]) {
     const r = fetchHelper([host, outDir(root)], env);
     assert.equal(r.code, 10);
-    assert.deepEqual(locals(r.stdout), [`${DOMAIN} ${e.version} ${e.bytes} ${e.summary}`], host);
+    assert.deepEqual(locals(r.stdout), [`${DOMAIN} ${e.version} ${e.bytes} ${[...e.reads, ...e.writes].join(",")} ${e.summary}`], host);
     assert.deepEqual(r.stdout.trim().split("\n").map((l) => l.split("=")[0]), ["HELPERS_ANY_HOST", "HELPERS_ANY_HOST", "HELPERS_LOCAL"]);
   }
   for (const [who, code] of [[DOMAIN, 0], ["www.gov.uk", 0], ["www.example.com", 10], [GENERIC, 0]]) {

@@ -47,6 +47,9 @@ Longer results are paged: the first part carries `part: 1, parts: N`, and
 `more(n)` returns the rest from the helper's closure. The Companies House
 helper caps every return at 950 characters of JSON (single fields are capped
 too) and its unit, fixture and contract tests assert that for every call.
+Two helpers do not page: Wikipedia, which predates the rule, and the Ideas
+Canvas, which passes on what the app's own tools return. When a result comes
+back cut, the agent asks for less in the page.
 
 **Modules.** Every byte an agent types into the browser costs tokens (about
 one per 3.5 bytes), so a helper may be split into a core and named modules.
@@ -338,7 +341,7 @@ downloaded under a temporary name and verified before any is kept. The host is
 the tab's `location.hostname`, without a port. A local address (`localhost`,
 `*.localhost`, an IPv4 address, `[::1]`) has no helper bound to it, so it always
 gives exit 10, the generic helpers, and one `HELPERS_LOCAL=key version bytes
-summary` line per site helper marked `local` (one empty line if there is none);
+tools summary` line per site helper marked `local` (one empty line if there is none);
 fetch one of those by its key. stdout:
 `HELPER_FILE`, `HELPER_DOMAIN`, `HELPER_VERSION`, `HELPER_PATH_PREFIX`,
 `HELPER_SHA256`, `HELPER_BYTES`, `HELPER_READS` (union), `HELPER_WRITES`

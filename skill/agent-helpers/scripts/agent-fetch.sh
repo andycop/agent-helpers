@@ -72,7 +72,7 @@
 #       helper in the manifest, tools as above; a single empty value when
 #       there is none. An entry that is malformed or not "ok" is left out.
 #       A lookup by generic id does not print this key
-#   HELPERS_LOCAL=<key> <version> <core bytes> <summary>
+#   HELPERS_LOCAL=<key> <version> <core bytes> <core tools> <summary>
 #       lookup by local address only (exit 10): one line per site helper the
 #       manifest marks local, with the same rules as HELPERS_ANY_HOST
 #   and for each requested module, NAME upper-cased with "-" as "_":
@@ -229,18 +229,17 @@ function wellFormed(key, e) {
 // What a hostname lookup lists beside its own result: every usable generic
 // helper and, for a local address, every usable site helper marked local. One
 // that is not usable is skipped, so it cannot spoil the lookup.
-const offer = (name, wanted, line) => {
+const offer = (name, wanted) => {
   const lines = Object.entries(m.helpers).filter(([k, e]) => e && wanted(k, e) && wellFormed(k, e) && e.status === "ok" && typeof e.summary === "string").map(line);
   for (const l of lines.length ? lines : [[]]) console.log(name + "=" + l.map(clean).join(" "));
 };
-if (!generic(host)) {
-  offer("HELPERS_ANY_HOST", generic, ([k, e]) => {
-    const inModules = new Set(Object.values(modules(e)).flatMap((x) => x.writes));
-    const tools = [...(e.coreReads || e.reads), ...e.writes.filter((w) => !inModules.has(w))].join(",") || "-";
-    return [k, e.version, e.bytes, tools, e.summary];
-  });
-}
-if (isLocal === "1") offer("HELPERS_LOCAL", (k, e) => e.local === true, ([k, e]) => [k, e.version, e.bytes, e.summary]);
+const line = ([k, e]) => {
+  const inModules = new Set(Object.values(modules(e)).flatMap((x) => x.writes));
+  const tools = [...(e.coreReads || e.reads), ...e.writes.filter((w) => !inModules.has(w))].join(",") || "-";
+  return [k, e.version, e.bytes, tools, e.summary];
+};
+if (!generic(host)) offer("HELPERS_ANY_HOST", generic);
+if (isLocal === "1") offer("HELPERS_LOCAL", (k, e) => e.local === true);
 // A local address says nothing about which site runs there: matches is not read.
 const hits = isLocal === "1" ? [] : Object.entries(m.helpers).filter(([k, e]) => e && (generic(host) ? k === host : !generic(k) && Array.isArray(e.matches) && e.matches.includes(host)));
 if (hits.length === 0) process.exit(10);
