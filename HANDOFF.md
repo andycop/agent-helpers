@@ -144,7 +144,9 @@ is then `agent-helpers:agent-helpers`.
 
 **2026-12-30: release to main (Andy).** Andy is the only user, so work is
 committed and pushed straight to `main`: no feature branches or staged
-release for now.
+release for now. The same day Andy relaxed the repo's standing rules: an agent
+working in this repo may move `pin.env` to a pushed commit when a helper
+change needs it, and says so afterwards.
 
 ## Open items
 
