@@ -7,7 +7,7 @@ Spec: "agent-helpers - a pinned, verified helper registry for browser agents"
 product. The GitHub repo `andycop/agent-helpers` is currently public
 visibility because pinned fetches from raw.githubusercontent.com need it.
 
-**2026-12-30: generic helpers** (branch `generic-helpers`, local). A helper no
+**2026-12-30: generic helpers.** A helper no
 longer has to belong to one site. An id that starts with an underscore names a
 helper that works on any website: `anyHost: true`, no `matches`, no network,
 fetched by id with `agent-fetch.sh _<id>`. The build, both schemas, verify,
@@ -135,9 +135,12 @@ Not verified:
 **2026-12-30: plugin.** The repo is its own Claude Code plugin marketplace:
 `.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json`, with the
 plugin's `skills` path set to `./skill`. Install with
-`/plugin install agent-helpers --marketplace andycop/agent-helpers#generic-helpers`
-(drop the `#generic-helpers` once the branch is merged to `main`). The skill
+`/plugin install agent-helpers --marketplace andycop/agent-helpers`. The skill
 is then `agent-helpers:agent-helpers`.
+
+**2026-12-30: release to main (Andy).** Andy is the only user, so work is
+committed and pushed straight to `main`: no feature branches or staged
+release for now.
 
 ## Open items
 
