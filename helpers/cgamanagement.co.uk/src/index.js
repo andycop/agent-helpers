@@ -5,13 +5,17 @@
   var DOMAIN = "cgamanagement.co.uk";
   var MATCHES = ["cgamanagement.co.uk", "www.cgamanagement.co.uk"];
   var PATH_PREFIX = "/tools/idea-canvas/";
-  var VERSION = "1.0.0";
+  var VERSION = "1.1.0";
   var READS = ["getCanvas", "listNodes", "findNodes", "listCanvases", "getChanges"];
   var WRITES = ["write.addNodes", "write.moveNodes", "write.setFields"];
 
-  /* _lib/guard.js and _lib/dom.js are inlined here by the build */
+  /* _lib/guard.js, _lib/dom.js and _lib/local.js are inlined here by the build */
 
-  if (!__guard.hostOk(MATCHES, PATH_PREFIX)) return { ok: false, reason: "wrong-host" };
+  /* The site, or a local copy of it (meta.json local), at any path. Whether a
+     local page is the canvas at all is settled by window.ideas, below. */
+  function hostOk() { return __local() || __guard.hostOk(MATCHES, PATH_PREFIX); }
+
+  if (!hostOk()) return { ok: false, reason: "wrong-host" };
 
   /* Hook choice: window.ideas.
      The page publishes window.ideas as its own documented interface for
@@ -68,7 +72,7 @@
      { ok: false, reason } instead of a throw. Re-checks the host first in case
      the page has moved off the canvas since install. */
   function withIdeas(fn) {
-    if (!__guard.hostOk(MATCHES, PATH_PREFIX)) return Promise.resolve(fail("wrong-host"));
+    if (!hostOk()) return Promise.resolve(fail("wrong-host"));
     return getIdeas().then(function (ideas) {
       if (!ideas) return fail("no-ideas-api", "window.ideas did not appear within " + WAIT_MS + "ms");
       if (ideas.version !== IDEAS_VERSION) {

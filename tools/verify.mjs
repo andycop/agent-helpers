@@ -106,7 +106,7 @@ export function verify(root) {
       try {
         checkMetaAgainstDist(root, domain, meta, files);
         const want = entryFromMeta(meta, Buffer.from(files.core, "utf8"), Object.fromEntries(Object.entries(files.modules).map(([n, t]) => [n, Buffer.from(t, "utf8")])), helpTexts(domain, meta, files));
-        for (const k of ["version", "matches", "anyHost", "pathPrefix", "summary", "reads", "writes", "coreReads", "help", "requiresAuth"]) {
+        for (const k of ["version", "matches", "anyHost", "local", "pathPrefix", "summary", "reads", "writes", "coreReads", "help", "requiresAuth"]) {
           if (JSON.stringify(want[k]) !== JSON.stringify(entry[k])) {
             problems.push(`manifest ${domain}.${k} is ${JSON.stringify(entry[k])} but meta.json says ${JSON.stringify(want[k])}: manifest is stale`);
           }

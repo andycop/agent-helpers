@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T10:49:53Z",
+  "generatedAt": "2026-12-30T11:15:59Z",
   "helpers": {
     "_assist": {
       "anyHost": true,
@@ -66,7 +66,7 @@
       ]
     },
     "cgamanagement.co.uk": {
-      "bytes": 16736,
+      "bytes": 16989,
       "coreReads": [
         "getCanvas",
         "listNodes",
@@ -74,8 +74,9 @@
         "listCanvases",
         "getChanges"
       ],
-      "help": "__agentHelpers[\"cgamanagement.co.uk\"] - agent helper for the Ideas Canvas, version 1.0.0\nWraps the page's own window.ideas interface (version 1). Every tool is async and\nresolves to plain JSON data. Failures resolve to { ok: false, reason, error? }; nothing throws.\nReasons: wrong-host, no-ideas-api, unsupported-ideas-version, ideas-error, bad-input, apply-rejected.\n\nReads (safe, no changes):\n  getCanvas(opts?)        -> { ok, canvas: { id, name }, selected, changeSeq, statuses, tags, root }\n                             root is the tree: { id, text, ...fields, side? (top level), children }\n                             opts.canvas: read another canvas by id without switching to it\n  listNodes(opts?)        -> { ok, nodes: [{ id, text, parent, depth, path }] } in tree order\n  findNodes(text, opts?)  -> { ok, nodes } same shape as listNodes; exact match ignoring case,\n                             opts.contains: true for part of the text; opts.canvas as above\n  listCanvases()          -> { ok, canvases: [{ id, name, open, current }] }\n  getChanges(opts?)       -> { ok, canvas, latest, changes } the change log, oldest first\n                             opts.since: seq number, opts.via: \"ui\" | \"api\", opts.limit\n\nWrites (change the canvas; ask the user first):\n  write.addNodes(items, opts?)   items: one object or an array of\n      { parent, text, detail?, link?, img?, dur?, owner?, status?, tag?, folded?,\n        index?, side?, ref?, children? }\n  write.moveNodes(items, opts?)  items: { id, parent?, index?, side? }\n  write.setFields(items, opts?)  items: { id, text?, detail?, link?, img?, dur?, owner?,\n                                          status?, tag?, folded?, side? }\n  -> { ok: true, results, tagsCreated, seq } or { ok: false, reason: \"apply-rejected\", error, failedAt }\n  One call is one batch: all-or-nothing, and one undo step for the person.\n  opts: { agent: \"name shown in the change log\", note: \"plain note for the person\",\n          strictTags: true to reject unknown tags instead of creating a category }\n\nIds: a node id from a read, \"root\", \"selected\", or \"$ref\" naming an earlier add in the same call.\nFields: status is \"todo\" | \"doing\" | \"done\"; tag is a category key or label; side is\n  \"left\" | \"right\" and only applies directly under the root; index is 0-based, omitted = last.\naddNodes is not idempotent (the page has no duplicate detection): call findNodes first.\nmoveNodes and setFields are naturally idempotent.\nNot offered in this version: deleting nodes, creating or switching canvases.\nThe canvas lives in this browser only; nothing is sent anywhere by this helper.",
-      "lastVerified": "2026-12-11",
+      "help": "__agentHelpers[\"cgamanagement.co.uk\"] - agent helper for the Ideas Canvas, version 1.1.0\nWraps the page's own window.ideas interface (version 1). Every tool is async and\nresolves to plain JSON data. Failures resolve to { ok: false, reason, error? }; nothing throws.\nReasons: wrong-host, no-ideas-api, unsupported-ideas-version, ideas-error, bad-input, apply-rejected.\n\nReads (safe, no changes):\n  getCanvas(opts?)        -> { ok, canvas: { id, name }, selected, changeSeq, statuses, tags, root }\n                             root is the tree: { id, text, ...fields, side? (top level), children }\n                             opts.canvas: read another canvas by id without switching to it\n  listNodes(opts?)        -> { ok, nodes: [{ id, text, parent, depth, path }] } in tree order\n  findNodes(text, opts?)  -> { ok, nodes } same shape as listNodes; exact match ignoring case,\n                             opts.contains: true for part of the text; opts.canvas as above\n  listCanvases()          -> { ok, canvases: [{ id, name, open, current }] }\n  getChanges(opts?)       -> { ok, canvas, latest, changes } the change log, oldest first\n                             opts.since: seq number, opts.via: \"ui\" | \"api\", opts.limit\n\nWrites (change the canvas; ask the user first):\n  write.addNodes(items, opts?)   items: one object or an array of\n      { parent, text, detail?, link?, img?, dur?, owner?, status?, tag?, folded?,\n        index?, side?, ref?, children? }\n  write.moveNodes(items, opts?)  items: { id, parent?, index?, side? }\n  write.setFields(items, opts?)  items: { id, text?, detail?, link?, img?, dur?, owner?,\n                                          status?, tag?, folded?, side? }\n  -> { ok: true, results, tagsCreated, seq } or { ok: false, reason: \"apply-rejected\", error, failedAt }\n  One call is one batch: all-or-nothing, and one undo step for the person.\n  opts: { agent: \"name shown in the change log\", note: \"plain note for the person\",\n          strictTags: true to reject unknown tags instead of creating a category }\n\nIds: a node id from a read, \"root\", \"selected\", or \"$ref\" naming an earlier add in the same call.\nFields: status is \"todo\" | \"doing\" | \"done\"; tag is a category key or label; side is\n  \"left\" | \"right\" and only applies directly under the root; index is 0-based, omitted = last.\naddNodes is not idempotent (the page has no duplicate detection): call findNodes first.\nmoveNodes and setFields are naturally idempotent.\nNot offered in this version: deleting nodes, creating or switching canvases.\nThe canvas lives in this browser only; nothing is sent anywhere by this helper.",
+      "lastVerified": "2026-12-30",
+      "local": true,
       "matches": [
         "cgamanagement.co.uk",
         "www.cgamanagement.co.uk"
@@ -91,10 +92,10 @@
         "getChanges"
       ],
       "requiresAuth": false,
-      "sha256": "98ea3490382b6fb097d2f8c22ed2196e74b7b15c82175d57f990697915635cde",
+      "sha256": "03db768c0214897008f68d0618db23b5daab6223a6b2f8a54e7c320aeb53b957",
       "status": "ok",
       "summary": "Read and edit an Ideas canvas as data",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "writes": [
         "write.addNodes",
         "write.moveNodes",

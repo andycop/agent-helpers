@@ -65,7 +65,7 @@ test("shape: only a single IIFE expression is accepted", () => {
 
 test("build fails when meta.json disagrees with the helper", (t) => {
   const root = scratchRepo(t);
-  edit(join(root, "helpers", DOMAIN, "meta.json"), (s) => s.replace('"version": "1.0.0"', '"version": "1.0.1"'));
+  edit(join(root, "helpers", DOMAIN, "meta.json"), (s) => s.replace(/"version": "[^"]+"/, '"version": "9.9.9"'));
   let r = runTool("build.mjs", ["--root", root]);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /meta\.json disagrees with the helper/);

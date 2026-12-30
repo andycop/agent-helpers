@@ -23,7 +23,7 @@ export const MARKER = "/* _lib/guard.js and _lib/dom.js are inlined here by the 
 // also names _lib/register.js. A module (src/tools/<name>.js) writes:
 //   /* _lib/module.js is inlined here by the build */
 export const MARKER_RE = /\/\* (_lib\/[a-z0-9_-]+\.js(?:(?:, | and )_lib\/[a-z0-9_-]+\.js)*) (?:is|are) inlined here by the build \*\//g;
-export const LIB_FILES = ["guard.js", "dom.js", "sameorigin.js", "register.js", "module.js", "fields.js"];
+export const LIB_FILES = ["guard.js", "dom.js", "sameorigin.js", "register.js", "module.js", "fields.js", "local.js"];
 
 export class BuildError extends Error {}
 
@@ -274,6 +274,11 @@ export const isGeneric = (domain) => domain.startsWith("_");
 export const PROBE_HOSTS = Object.freeze(["www.first-site.example", "intranet.other.test"]);
 export const hostsFor = (meta) => (meta.anyHost ? PROBE_HOSTS : meta.matches);
 
+// Local addresses. A site helper with "local": true in meta.json also runs on
+// them (at any path), through _lib/local.js; every other site helper must be
+// inert there. The build checks both on these.
+export const LOCAL_HOSTS = Object.freeze(["localhost", "app.localhost", "127.0.0.1", "192.168.1.20", "[::1]"]);
+
 export function helperDomains(root) {
   const dir = join(root, "helpers");
   if (!existsSync(dir)) return [];
@@ -447,6 +452,7 @@ export function loadMeta(root, domain) {
     if (meta.anyHost !== true) throw new BuildError(`${file}: "${domain}" starts with an underscore, so it is a generic helper and needs "anyHost": true`);
     if (meta.matches.length) throw new BuildError(`${file}: a generic helper works on any host, so matches must be []`);
     if (meta.pathPrefix !== undefined) throw new BuildError(`${file}: a generic helper cannot have a pathPrefix`);
+    if (meta.local !== undefined) throw new BuildError(`${file}: a generic helper works on any host already, so it cannot set local`);
   } else if (meta.anyHost !== undefined) {
     throw new BuildError(`${file}: only a generic helper (an id that starts with an underscore) may set anyHost`);
   } else if (!meta.matches.includes(domain)) throw new BuildError(`${file}: matches must include the domain itself`);
@@ -583,6 +589,10 @@ export function checkMetaAgainstDist(root, domain, meta, files) {
     if ((staticConst(src, "ANY_HOST") ?? false) !== (meta.anyHost ?? false)) {
       problems.push(meta.anyHost ? `${file} must declare var ANY_HOST = true (meta.json has anyHost)` : `${file} declares var ANY_HOST but meta.json has no anyHost`);
     }
+    // local in meta.json and _lib/local.js in the file go together.
+    if (parseMarker(src, file, want.MODULE ? "module" : "core").files.includes("local.js") !== (meta.local ?? false)) {
+      problems.push(meta.local ? `${file} must inline _lib/local.js (meta.json has local)` : `${file} inlines _lib/local.js but meta.json has no local`);
+    }
     const prefix = staticConst(src, "PATH_PREFIX");
     if ((prefix ?? null) !== (meta.pathPrefix ?? null)) {
       problems.push(`${file} var PATH_PREFIX = ${JSON.stringify(prefix)} but meta.json pathPrefix is ${JSON.stringify(meta.pathPrefix)}`);
@@ -602,11 +612,12 @@ export function checkMetaAgainstDist(root, domain, meta, files) {
   };
   const goodPath = meta.pathPrefix || "/";
   const hosts = hostsFor(meta);
-  for (const host of hosts) {
-    const ctx = makeContext({ hostname: host, pathname: goodPath });
+  const sites = [...hosts.map((h) => [h, goodPath]), ...(meta.local ? LOCAL_HOSTS.map((h) => [h, "/"]) : [])];
+  for (const [host, path] of sites) {
+    const ctx = makeContext({ hostname: host, pathname: path });
     const res = run(dist, ctx);
     if (!res || res.ok !== true) {
-      problems.push(`dist does not install on ${host}${goodPath}: ${JSON.stringify(res)}`);
+      problems.push(`dist does not install on ${host}${path}: ${JSON.stringify(res)}`);
       continue;
     }
     const api = ctx.__agentHelpers && ctx.__agentHelpers[domain];
@@ -652,10 +663,12 @@ export function checkMetaAgainstDist(root, domain, meta, files) {
     if (!sameList(reads, union.reads) || !sameList(writes, union.writes)) problems.push(`all modules loaded: tools ${JSON.stringify([reads, writes])} != the union ${JSON.stringify([union.reads, union.writes])}`);
   }
 
-  // Behavioural guard checks: every file is inert on a host not in matches
-  // and, when a prefix is declared, on a path outside it (R4). A generic
-  // helper has no foreign host: the loop above installed it on two instead.
+  // Behavioural guard checks: every file is inert on a host not in matches,
+  // on a local address unless meta.json says local, and, when a prefix is
+  // declared, on a path outside it (R4). A generic helper has no foreign
+  // host: the loop above installed it on two instead.
   const outsiders = meta.anyHost ? [] : [{ hostname: "not-a-match.invalid", pathname: goodPath }];
+  if (!meta.anyHost && !meta.local) outsiders.push(...LOCAL_HOSTS.map((h) => ({ hostname: h, pathname: goodPath })));
   if (meta.pathPrefix && meta.pathPrefix !== "/") outsiders.push({ hostname: meta.matches[0], pathname: "/" });
   for (const o of outsiders) {
     for (const [name, text] of [[undefined, dist], ...mods.map((m) => [m.name, modDists[m.name]])]) {
@@ -736,6 +749,7 @@ export function entryFromMeta(meta, coreBytes, moduleBytes = {}, help = { core: 
     requiresAuth: meta.requiresAuth
   };
   if (meta.anyHost) e.anyHost = true;
+  if (meta.local) e.local = true;
   if (meta.pathPrefix) e.pathPrefix = meta.pathPrefix;
   return e;
 }

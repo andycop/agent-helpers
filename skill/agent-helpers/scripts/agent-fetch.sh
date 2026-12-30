@@ -9,9 +9,19 @@
 #
 # Usage: agent-fetch.sh <hostname | _generic-id> <output-dir> [module ...]
 #
+# The hostname is the tab's location.hostname, without a port. Besides a dotted
+# hostname it may be a local address: localhost, a name ending in .localhost, an
+# IPv4 address or [::1]. No helper is bound to one of those, whatever matches
+# says, so the answer is exit 10 with two lists: the generic helpers, and the
+# site helpers that also run on a local copy of their site (HELPERS_LOCAL,
+# below). Fetch one of either by running this again with its key.
+#
 # A first argument that starts with an underscore names a generic helper: one
-# that works on any website. It is looked up by its manifest key only. A
-# hostname never finds a generic helper, and an id never finds a site's.
+# that works on any website. It is looked up by its manifest key only, and an id
+# never finds a site's helper. A lookup by hostname fetches only that site's
+# helper, and also lists the generic helpers on offer (HELPERS_ANY_HOST,
+# below), whether or not the site has one; fetch one by running this again
+# with its id.
 #
 # With no module names only the core is fetched. HELPER_MODULES_AVAILABLE
 # (below) lists every module with its size, so an agent can choose which to
@@ -25,19 +35,21 @@
 #                           and prints a warning. Never set this in a real agent.
 #
 # Exit codes (one line on stderr for every non-zero code). Every non-zero
-# code except 13 means: continue the task WITHOUT a helper (R10).
+# code except 13 means: continue the task WITHOUT that helper (R10).
 #   0   verified; stdout has KEY=value lines (see below)
 #   2   usage or configuration error
 #   3   pin refused: AGENT_HELPERS_SHA is not a full 40-hex commit SHA (R2)
 #   4   download failed (manifest or a helper file)
 #   5   manifest unusable (not JSON, wrong schemaVersion, malformed entry)
-#   10  no manifest entry for this hostname or generic id
-#   11  entry status is "broken"
+#   10  no manifest entry for this hostname or generic id. For a hostname,
+#       HELPERS_ANY_HOST is still printed on stdout. Always the result for
+#       a local address, which prints HELPERS_LOCAL as well
+#   11  entry status is "broken". HELPERS_ANY_HOST as for 10
 #   12  HASH MISMATCH on any file: hard stop. Nothing fetched is kept. Do not
 #       evaluate, do not retry, tell the user (R3)
 #   13  a requested module is not in the helper's manifest entry. Nothing is
 #       fetched; HELPER_MODULES_AVAILABLE is still printed on stdout, so the
-#       agent can ask again with names from it
+#       agent can ask again with names from it. HELPERS_ANY_HOST as for 10
 #
 # On success stdout carries:
 #   HELPER_FILE=<absolute path of the verified core file>
@@ -50,9 +62,19 @@
 #   HELPER_WRITES=<comma-separated write tools of the whole helper>
 #   HELPER_CORE_READS=<comma-separated read tools the core alone installs>
 #   HELPER_ANY_HOST=<1 for a generic helper, 0 for a site helper>
+#   HELPER_LOCAL=<1 for a site helper that also runs on a local address, at
+#       any path; 0 for every other helper>
 #   HELPER_MODULES_AVAILABLE=<name> <bytes> <tools> <summary>
 #       one line per module; tools comma-separated (writes as write.x, "-"
 #       for none); a single empty value when the helper has no modules
+#   HELPERS_ANY_HOST=<id> <version> <core bytes> <core tools> <summary>
+#       lookup by hostname only (exit 0, 10, 11 and 13): one line per generic
+#       helper in the manifest, tools as above; a single empty value when
+#       there is none. An entry that is malformed or not "ok" is left out.
+#       A lookup by generic id does not print this key
+#   HELPERS_LOCAL=<key> <version> <core bytes> <summary>
+#       lookup by local address only (exit 10): one line per site helper the
+#       manifest marks local, with the same rules as HELPERS_ANY_HOST
 #   and for each requested module, NAME upper-cased with "-" as "_":
 #   MODULE_<NAME>_FILE=<absolute path of the verified module file>
 #   MODULE_<NAME>_SHA256=<verified hash>
@@ -98,8 +120,13 @@ shift 2
 
 host_re='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
 id_re='^_[a-z][a-z0-9-]*$'
-if ! [[ $host =~ $host_re || $host =~ $id_re ]]; then
-  die "$EXIT_USAGE" "not a plain hostname or a generic helper id: $host"
+octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+local_re="^(([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)*localhost|($octet\\.){3}$octet|\\[::1\\])\$"
+is_local=0
+if [[ $host =~ $local_re ]]; then
+  is_local=1
+elif ! [[ $host =~ $host_re || $host =~ $id_re ]]; then
+  die "$EXIT_USAGE" "not a plain hostname, a local address or a generic helper id: $host"
 fi
 module_re='^[a-z][a-z0-9]*(-[a-z0-9]+)*$'
 wanted=()
@@ -166,42 +193,62 @@ fetch "$base/manifest.json" "$manifest.tmp" 2>/dev/null || {
 mv "$manifest.tmp" "$manifest"
 
 # Step 4: exact lookup, by hostname or by generic id. The node script exits 10 (no entry), 5
-# (unusable manifest) or 13 (a requested module is not in the entry). It
-# prints 11 fields, one per line, then one tab-separated line per module:
+# (unusable manifest) or 13 (a requested module is not in the entry). For a
+# hostname it first prints the HELPERS_ANY_HOST lines (and for a local address
+# the HELPERS_LOCAL lines), ready to pass on. Then, unless there is no entry,
+# it prints 12 fields, one per line, then one tab-separated line per module:
 # name, path, sha256, bytes, tools, summary, requested (1 or 0).
 set +e
-lookup=$(node - "$manifest" "$host" "${wanted[@]}" <<'NODE'
+lookup=$(node - "$manifest" "$host" "$is_local" "${wanted[@]}" <<'NODE'
 const fs = require("fs");
-const [file, host, ...wanted] = process.argv.slice(2);
+const [file, host, isLocal, ...wanted] = process.argv.slice(2);
 let m;
 try { m = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { console.error("manifest is not valid JSON"); process.exit(5); }
 if (!m || m.schemaVersion !== 1 || !m.helpers || typeof m.helpers !== "object") { console.error("manifest has an unexpected shape or schemaVersion"); process.exit(5); }
 // A generic id is a key; a hostname is looked up in matches, and only among
 // the entries that are not generic, whatever their matches say.
 const generic = (k) => k.startsWith("_");
-const hits = Object.entries(m.helpers).filter(([k, e]) => e && (generic(host) ? k === host : !generic(k) && Array.isArray(e.matches) && e.matches.includes(host)));
-if (hits.length === 0) process.exit(10);
-if (hits.length > 1) { console.error("more than one manifest entry matches " + host); process.exit(5); }
-const [key, e] = hits[0];
-const dir = /^(helpers\/(?:[a-z0-9]+(?:[.-][a-z0-9]+)*|_[a-z][a-z0-9-]*)\/dist\/)index\.js$/.exec(typeof e.path === "string" ? e.path : "");
 const hash = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
 const size = (b) => Number.isInteger(b) && b > 0;
 const list = (a) => Array.isArray(a) && a.every((x) => typeof x === "string");
-const mods = e.modules === undefined ? {} : e.modules;
-let ok = !!dir && (generic(key) ? e.anyHost === true && dir[1] === "helpers/" + key + "/dist/" && Array.isArray(e.matches) && !e.matches.length : e.anyHost === undefined)
-  && hash(e.sha256) && size(e.bytes)
-  && typeof e.version === "string" && (e.status === "ok" || e.status === "broken")
-  && list(e.reads) && list(e.writes) && (e.coreReads === undefined || list(e.coreReads))
-  && (e.pathPrefix === undefined || typeof e.pathPrefix === "string")
-  && !!mods && typeof mods === "object" && !Array.isArray(mods);
-// A module file must sit in the core's own dist/tools directory.
-for (const [n, x] of ok ? Object.entries(mods) : []) {
-  ok = ok && /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(n) && n !== "core" && !!x && x.path === dir[1] + "tools/" + n + ".js"
-    && hash(x.sha256) && size(x.bytes) && list(x.reads) && list(x.writes) && typeof x.summary === "string";
-}
-if (!ok) { console.error("manifest entry " + key + " is malformed"); process.exit(5); }
 const clean = (s) => String(s).replace(/[\r\n\t]/g, " ");
-const out = [key, e.path, e.sha256, e.bytes, e.version, e.status, e.pathPrefix || "", e.reads.join(","), e.writes.join(","), (e.coreReads || e.reads).join(","), e.anyHost ? 1 : 0].map(clean);
+const modules = (e) => (e.modules === undefined ? {} : e.modules);
+function wellFormed(key, e) {
+  const dir = /^(helpers\/(?:[a-z0-9]+(?:[.-][a-z0-9]+)*|_[a-z][a-z0-9-]*)\/dist\/)index\.js$/.exec(typeof e.path === "string" ? e.path : "");
+  const mods = modules(e);
+  const ok = !!dir && (e.local === undefined || (e.local === true && !generic(key))) && (generic(key) ? e.anyHost === true && dir[1] === "helpers/" + key + "/dist/" && Array.isArray(e.matches) && !e.matches.length : e.anyHost === undefined)
+    && hash(e.sha256) && size(e.bytes)
+    && typeof e.version === "string" && (e.status === "ok" || e.status === "broken")
+    && list(e.reads) && list(e.writes) && (e.coreReads === undefined || list(e.coreReads))
+    && (e.pathPrefix === undefined || typeof e.pathPrefix === "string")
+    && !!mods && typeof mods === "object" && !Array.isArray(mods);
+  // A module file must sit in the core's own dist/tools directory.
+  return ok && Object.entries(mods).every(([n, x]) => /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(n) && n !== "core" && !!x && x.path === dir[1] + "tools/" + n + ".js"
+    && hash(x.sha256) && size(x.bytes) && list(x.reads) && list(x.writes) && typeof x.summary === "string");
+}
+// What a hostname lookup lists beside its own result: every usable generic
+// helper and, for a local address, every usable site helper marked local. One
+// that is not usable is skipped, so it cannot spoil the lookup.
+const offer = (name, wanted, line) => {
+  const lines = Object.entries(m.helpers).filter(([k, e]) => e && wanted(k, e) && wellFormed(k, e) && e.status === "ok" && typeof e.summary === "string").map(line);
+  for (const l of lines.length ? lines : [[]]) console.log(name + "=" + l.map(clean).join(" "));
+};
+if (!generic(host)) {
+  offer("HELPERS_ANY_HOST", generic, ([k, e]) => {
+    const inModules = new Set(Object.values(modules(e)).flatMap((x) => x.writes));
+    const tools = [...(e.coreReads || e.reads), ...e.writes.filter((w) => !inModules.has(w))].join(",") || "-";
+    return [k, e.version, e.bytes, tools, e.summary];
+  });
+}
+if (isLocal === "1") offer("HELPERS_LOCAL", (k, e) => e.local === true, ([k, e]) => [k, e.version, e.bytes, e.summary]);
+// A local address says nothing about which site runs there: matches is not read.
+const hits = isLocal === "1" ? [] : Object.entries(m.helpers).filter(([k, e]) => e && (generic(host) ? k === host : !generic(k) && Array.isArray(e.matches) && e.matches.includes(host)));
+if (hits.length === 0) process.exit(10);
+if (hits.length > 1) { console.error("more than one manifest entry matches " + host); process.exit(5); }
+const [key, e] = hits[0];
+if (!wellFormed(key, e)) { console.error("manifest entry " + key + " is malformed"); process.exit(5); }
+const mods = modules(e);
+const out = [key, e.path, e.sha256, e.bytes, e.version, e.status, e.pathPrefix || "", e.reads.join(","), e.writes.join(","), (e.coreReads || e.reads).join(","), e.anyHost ? 1 : 0, e.local ? 1 : 0].map(clean);
 for (const [n, x] of Object.entries(mods)) {
   out.push([n, x.path, x.sha256, x.bytes, [...x.reads, ...x.writes].join(",") || "-", x.summary, wanted.includes(n) ? 1 : 0].map(clean).join("\t"));
 }
@@ -212,13 +259,26 @@ NODE
 )
 rc=$?
 set -e
+mapfile -t f <<<"$lookup"
+offers=()
+while [[ ${f[0]-} == HELPERS_ANY_HOST=* || ${f[0]-} == HELPERS_LOCAL=* ]]; do
+  offers+=("${f[0]}")
+  f=("${f[@]:1}")
+done
+# Empty after a lookup by generic id, which prints no such line.
+print_offers() {
+  [ "${#offers[@]}" -eq 0 ] || printf '%s\n' "${offers[@]}"
+}
 case $rc in
   0 | 13) ;;
-  10) die "$EXIT_NO_ENTRY" "no helper for $host in the manifest: continue without a helper" ;;
+  10)
+    print_offers
+    [ "$is_local" = 0 ] || die "$EXIT_NO_ENTRY" "no helper is bound to a local address ($host): if this page is a local copy of a site listed in HELPERS_LOCAL, run again with that key; generic helpers are in HELPERS_ANY_HOST"
+    die "$EXIT_NO_ENTRY" "no helper for $host in the manifest: continue without one"
+    ;;
   *) die "$EXIT_MANIFEST" "manifest unusable (lookup exit $rc): continue without a helper" ;;
 esac
 
-mapfile -t f <<<"$lookup"
 key=${f[0]}
 path=${f[1]}
 want=${f[2]}
@@ -229,13 +289,14 @@ reads=${f[7]:-}
 writes=${f[8]:-}
 core_reads=${f[9]:-}
 any_host=${f[10]}
+local_copy=${f[11]}
 
 # Modules: what is on offer (printed below in every case) and what was asked for.
 available=()
 mod_names=()
 mod_paths=()
 mod_hashes=()
-for line in "${f[@]:11}"; do
+for line in "${f[@]:12}"; do
   IFS=$'\t' read -r m_name m_path m_sha m_bytes m_tools m_summary m_wanted <<<"$line"
   available+=("$m_name $m_bytes $m_tools $m_summary")
   if [ "$m_wanted" = 1 ]; then
@@ -254,11 +315,13 @@ print_available() {
 
 if [ "$rc" -eq 13 ]; then
   print_available
+  print_offers
   die "$EXIT_NO_MODULE" "helper $key has no module named in: ${wanted[*]} (see HELPER_MODULES_AVAILABLE): nothing was fetched"
 fi
 
 if [ "$status" = "broken" ]; then
-  die "$EXIT_BROKEN" "helper $key is marked broken in the manifest: continue without a helper"
+  print_offers
+  die "$EXIT_BROKEN" "helper $key is marked broken in the manifest: continue without it"
 fi
 
 # Step 5: every file from the same base, the core and then each requested
@@ -315,7 +378,9 @@ printf 'HELPER_READS=%s\n' "$reads"
 printf 'HELPER_WRITES=%s\n' "$writes"
 printf 'HELPER_CORE_READS=%s\n' "$core_reads"
 printf 'HELPER_ANY_HOST=%s\n' "$any_host"
+printf 'HELPER_LOCAL=%s\n' "$local_copy"
 print_available
+print_offers
 for i in "${!mod_names[@]}"; do
   var=$(printf '%s' "${mod_names[$i]}" | tr '[:lower:]-' '[:upper:]_')
   printf 'MODULE_%s_FILE=%s\n' "$var" "${dests[$((i + 1))]}"

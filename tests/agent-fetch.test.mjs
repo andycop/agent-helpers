@@ -294,7 +294,7 @@ test("generic helper: fetched by its id, with a module and the reference; HELPER
   assert.equal(fetchHelper([GENERIC, outDir(root), "nosuch"], env).code, 13);
 });
 
-test("generic helper: an id finds only that key, a hostname never finds a generic helper", (t) => {
+test("generic helper: an id finds only that key, a hostname never fetches a generic helper", (t) => {
   const { root, env } = genericRepo(t);
   for (const id of ["_other", "_lib", "_generic2"]) assert.equal(fetchHelper([id, outDir(root)], env).code, 10, id);
   for (const id of ["_", "_1", "_a.b", "_generic/../x", "generic", "__proto__"]) assert.equal(fetchHelper([id, outDir(root)], env).code, 2, id);
@@ -323,5 +323,186 @@ test("generic helper: an entry without anyHost, with another helper's path, or a
     const r = fetchHelper([who, outDir(root)], env);
     assert.equal(r.code, 5, change.toString());
     assert.match(r.stderr, /malformed/);
+  }
+});
+
+// The HELPERS_ANY_HOST values, in the order printed.
+const anyHosts = (stdout) => stdout.split("\n").filter((l) => l.startsWith("HELPERS_ANY_HOST=")).map((l) => l.slice("HELPERS_ANY_HOST=".length));
+const anyLine = (id, e, tools) => `${id} ${e.version} ${e.bytes} ${tools} ${e.summary}`;
+
+test("HELPERS_ANY_HOST: every hostname lookup lists the generic helpers: exit 0, 10, 11 and 13", (t) => {
+  const { root, env } = genericRepo(t);
+  const h = readManifest(root).helpers;
+  const want = [anyLine("_assist", h._assist, h._assist.coreReads.join(",")), anyLine(GENERIC, h[GENERIC], "ping")];
+  const out = outDir(root);
+  let r = fetchHelper([CH, out, "company"], env);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(anyHosts(r.stdout).sort(), want.sort());
+  assert.equal(helpBlocks(r.stdout).length, 2, "the list sits among the KEY=value lines");
+  assert.deepEqual(readdirSync(out).sort(), [CH, "manifest.json"], "listed, not fetched");
+  r = fetchHelper(["www.example.com", outDir(root)], env);
+  assert.equal(r.code, 10);
+  assert.deepEqual(anyHosts(r.stdout).sort(), want);
+  assert.equal(r.stdout.trim().split("\n").length, want.length, "nothing else on stdout");
+  r = fetchHelper([CH, outDir(root), "nosuch"], env);
+  assert.equal(r.code, 13);
+  assert.deepEqual(anyHosts(r.stdout).sort(), want);
+  assert.equal(runTool("build.mjs", ["--root", root, "--mark-broken", DOMAIN]).code, 0);
+  r = fetchHelper([DOMAIN, outDir(root)], env);
+  assert.equal(r.code, 11);
+  assert.deepEqual(anyHosts(r.stdout).sort(), want);
+  assert.equal(r.stdout.trim().split("\n").length, want.length, "nothing else on stdout");
+});
+
+test("HELPERS_ANY_HOST: not printed for a lookup by generic id, found or not", (t) => {
+  const { root, env } = genericRepo(t);
+  for (const [args, code] of [[[GENERIC], 0], [["_other"], 10], [[GENERIC, "nosuch"], 13]]) {
+    const r = fetchHelper([args[0], outDir(root), ...args.slice(1)], env);
+    assert.equal(r.code, code, r.stderr);
+    assert.deepEqual(anyHosts(r.stdout), []);
+  }
+});
+
+test("HELPERS_ANY_HOST: one empty value when no generic helper is usable", (t) => {
+  const { root, env } = genericRepo(t);
+  const m = readManifest(root);
+  for (const k of Object.keys(m.helpers)) if (k.startsWith("_")) delete m.helpers[k];
+  writeFileSync(join(root, "manifest.json"), JSON.stringify(m));
+  for (const [host, code] of [[DOMAIN, 0], ["www.example.com", 10]]) {
+    const r = fetchHelper([host, outDir(root)], env);
+    assert.equal(r.code, code, r.stderr);
+    assert.deepEqual(anyHosts(r.stdout), [""]);
+  }
+});
+
+test("HELPERS_ANY_HOST: a broken or malformed generic entry is left out and does not disturb the site lookup", (t) => {
+  const { root, env } = genericRepo(t);
+  const good = readManifest(root);
+  const variants = [
+    (h) => (h[GENERIC].status = "broken"),
+    (h) => (h[GENERIC] = null),
+    (h) => (h[GENERIC] = "text"),
+    (h) => delete h[GENERIC].anyHost,
+    (h) => delete h[GENERIC].summary,
+    (h) => (h[GENERIC].reads = "ping"),
+    (h) => (h[GENERIC].matches = [DOMAIN]),
+    (h) => (h[GENERIC].path = h._assist.path),
+    (h) => (h[GENERIC].modules = null),
+    (h) => (h[GENERIC].modules.extra = null),
+    (h) => (h[GENERIC].modules.extra.writes = 1)
+  ];
+  for (const change of variants) {
+    const m = structuredClone(good);
+    change(m.helpers);
+    writeFileSync(join(root, "manifest.json"), JSON.stringify(m));
+    for (const [host, code] of [[DOMAIN, 0], ["www.example.com", 10]]) {
+      const r = fetchHelper([host, outDir(root)], env);
+      assert.equal(r.code, code, `${change}: ${r.stderr}`);
+      assert.deepEqual(anyHosts(r.stdout).map((l) => l.split(" ")[0]), ["_assist"], change.toString());
+    }
+  }
+});
+
+test("HELPERS_ANY_HOST: one line per helper whatever the summary holds; core writes are listed, module writes are not", (t) => {
+  const { root, env } = genericRepo(t);
+  const m = readManifest(root);
+  const g = m.helpers[GENERIC];
+  g.summary = "a\nHELPER_FILE=/x\tb\rc";
+  g.writes = ["write.mark", ...g.writes];
+  writeFileSync(join(root, "manifest.json"), JSON.stringify(m));
+  const r = fetchHelper(["www.example.com", outDir(root)], env);
+  assert.equal(r.code, 10);
+  assert.ok(anyHosts(r.stdout).includes(`${GENERIC} ${g.version} ${g.bytes} ping,write.mark a HELPER_FILE=/x b c`), r.stdout);
+  assert.equal(r.stdout.trim().split("\n").length, 2);
+});
+
+// ---- local addresses ----
+
+const LOCAL = ["localhost", "LOCALHOST", "app.localhost", "a.b-c.localhost", "127.0.0.1", "0.0.0.0", "192.168.1.20", "255.255.255.255", "[::1]"];
+
+test("local address: exit 10 with the list of generic helpers, and nothing fetched", (t) => {
+  const { root, env } = genericRepo(t);
+  for (const host of LOCAL) {
+    const out = outDir(root);
+    const r = fetchHelper([host, out], env);
+    assert.equal(r.code, 10, `${host}: ${r.stderr}`);
+    assert.deepEqual(anyHosts(r.stdout).map((l) => l.split(" ")[0]).sort(), ["_assist", GENERIC], host);
+    assert.match(r.stderr, /no helper is bound to a local address .*HELPERS_LOCAL, run again with that key; generic helpers are in HELPERS_ANY_HOST/);
+    assert.deepEqual(readdirSync(out), ["manifest.json"]);
+  }
+  // The manifest is still fetched and checked first.
+  assert.equal(fetchHelper(["localhost", outDir(root)], { AGENT_HELPERS_BASE_URL: `file://${root}/does-not-exist` }).code, 4);
+  edit(join(root, "manifest.json"), () => "{ not json");
+  assert.equal(fetchHelper(["localhost", outDir(root)], env).code, 5);
+});
+
+test("local address: no site helper matches one, whatever the manifest's matches say", (t) => {
+  const { root, env } = genericRepo(t);
+  const m = readManifest(root);
+  m.helpers[DOMAIN].matches.push(...LOCAL);
+  writeFileSync(join(root, "manifest.json"), JSON.stringify(m));
+  for (const host of LOCAL) {
+    const r = fetchHelper([host, outDir(root)], env);
+    assert.equal(r.code, 10, `${host}: ${r.stderr}`);
+    assert.ok(!r.stdout.includes("HELPER_FILE="));
+  }
+  assert.equal(fetchHelper([DOMAIN, outDir(root)], env).code, 0, "the entry still serves its own host");
+});
+
+test("local address: near misses are usage errors: exit 2, no list", (t) => {
+  const { root, env } = genericRepo(t);
+  for (const host of [
+    "intranet", "localhost.", ".localhost", "-a.localhost", "localhost:3000", "localhost/x", "http://localhost", "127.0.0.1:8080",
+    "256.0.0.1", "1.2.3", "1.2.3.4.5", "01.2.3.4", "1.2.3.4/x", "1x2.3.4", "::1", "[::1]:3000", "[::]", "[::2]", "[fe80::1]", "[::1", "localhost\nx"
+  ]) {
+    const r = fetchHelper([host, outDir(root)], env);
+    assert.equal(r.code, 2, `${host}: ${r.stderr}`);
+    assert.equal(r.stdout, "", host);
+  }
+});
+
+const locals = (stdout) => stdout.split("\n").filter((l) => l.startsWith("HELPERS_LOCAL=")).map((l) => l.slice("HELPERS_LOCAL=".length));
+
+test("HELPERS_LOCAL: a local address lists the site helpers marked local, after the generic ones; no other lookup does", (t) => {
+  const { root, env } = genericRepo(t);
+  const e = readManifest(root).helpers[DOMAIN];
+  for (const host of ["localhost", "app.localhost", "192.168.1.20", "[::1]"]) {
+    const r = fetchHelper([host, outDir(root)], env);
+    assert.equal(r.code, 10);
+    assert.deepEqual(locals(r.stdout), [`${DOMAIN} ${e.version} ${e.bytes} ${e.summary}`], host);
+    assert.deepEqual(r.stdout.trim().split("\n").map((l) => l.split("=")[0]), ["HELPERS_ANY_HOST", "HELPERS_ANY_HOST", "HELPERS_LOCAL"]);
+  }
+  for (const [who, code] of [[DOMAIN, 0], ["www.gov.uk", 0], ["www.example.com", 10], [GENERIC, 0]]) {
+    const r = fetchHelper([who, outDir(root)], env);
+    assert.equal(r.code, code, r.stderr);
+    assert.deepEqual(locals(r.stdout), [], who);
+  }
+});
+
+test("HELPERS_LOCAL: broken or malformed entries are left out; one empty value when there is none", (t) => {
+  const { root, env } = genericRepo(t);
+  const good = readManifest(root);
+  for (const change of [(e) => (e.status = "broken"), (e) => (e.local = "yes"), (e) => delete e.local, (e) => (e.sha256 = "x"), (e) => delete e.summary]) {
+    const m = structuredClone(good);
+    change(m.helpers[DOMAIN]);
+    writeFileSync(join(root, "manifest.json"), JSON.stringify(m));
+    const r = fetchHelper(["localhost", outDir(root)], env);
+    assert.equal(r.code, 10, r.stderr);
+    assert.deepEqual(locals(r.stdout), [""], change.toString());
+    assert.equal(anyHosts(r.stdout).length, 2);
+  }
+  // A generic entry that says local is malformed.
+  const m = structuredClone(good);
+  m.helpers[GENERIC].local = true;
+  writeFileSync(join(root, "manifest.json"), JSON.stringify(m));
+  assert.equal(fetchHelper([GENERIC, outDir(root)], env).code, 5);
+});
+
+test("HELPER_LOCAL: 1 for a site helper marked local, 0 for the others", (t) => {
+  const { root, env } = genericRepo(t);
+  for (const [who, want] of [[DOMAIN, "1"], ["www.gov.uk", "0"], [CH, "0"], [GENERIC, "0"]]) {
+    const r = fetchHelper([who, outDir(root)], env);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(parse(r.stdout).kv.HELPER_LOCAL, want, who);
   }
 });

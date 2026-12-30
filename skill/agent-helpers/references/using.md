@@ -45,17 +45,44 @@ local testing of the registry itself.
 ## Site helpers and generic helpers
 
 Most helpers belong to one site and are found by its hostname. A **generic
-helper** works on any website and is found by its id, which starts with an
-underscore. Nothing offers it to you when you look up a hostname, so reach for
-it when the task is one it does, not because of where the tab is. It can be
-installed beside a site's own helper.
+helper** works on any website and is fetched by its id, which starts with an
+underscore. Every lookup by hostname lists the generic helpers in the
+registry, also when the site has no helper (exit 10) or a broken one (exit
+11), one line each:
+
+```
+HELPERS_ANY_HOST=<id> <version> <core bytes> <core tools> <summary>
+```
+
+An empty value means there are none at this pin. The list is an offer: nothing
+generic is fetched until you ask for it by id. Reach for one when the task is
+one it does, not because of where the tab is. It can be installed beside a
+site's own helper. A lookup by id does not print the list.
+
+Local addresses work too: pass `location.hostname` as it is (`localhost`, a
+name ending in `.localhost`, an IPv4 address or `[::1]`), without the port. No
+helper is bound to one, so the answer is always exit 10, the list above, and
+the site helpers that also run on a local copy of their site:
+
+```
+HELPERS_LOCAL=<key> <version> <core bytes> <summary>
+```
+
+The script cannot know what is running there; you can. If the page is a local
+copy of one of those sites (from what the person said, the page's title or
+content, or the project you are working in), run the script again with that key,
+for example `cgamanagement.co.uk`, and install as usual. It prints
+`HELPER_LOCAL=1`, and `HELPER_PATH_PREFIX` does not apply on a local address.
+The helper installs on any local page, so a tool that then reports its page is
+missing something (`no-ideas-api` for the Ideas Canvas) means this page is not
+that site, or an older or different build of it: carry on without it.
 
 ```sh
 scripts/agent-fetch.sh _assist "<workspace>/agent-helpers" [module ...]
 ```
 
-`_assist` is the one there is. Use it to show the person something on the page
-they are looking at, in place of describing where it is:
+`_assist`, as an example, shows the person something on the page they are
+looking at, in place of describing where it is:
 
 ```js
 await window.__agentHelpers["_assist"].pin({ text: "Save changes" }, "Press this when the total is right", { from: "Claude" })
@@ -97,11 +124,15 @@ await a.write.fill("details", { full_name: "Ann Example", "Gift wrap": true });
 Everything else is the same: the same exit codes, hash checks and snippets,
 with the id as `"<DOMAIN>"` and as the install key
 (`window.__agentHelpers["_assist"]`). The script prints `HELPER_ANY_HOST=1`
-for one and `0` for a site helper. Two differences in use:
+for one and `0` for a site helper. Two differences in use, which also apply to
+a site helper on a local copy:
 
 - A stored copy belongs to one origin. After a move to another site, restore
-  finds nothing, so install again from the verified local file.
-- On a plain `http://` page the browser has no `crypto.subtle`, so the
+  finds nothing, so install again from the verified local file. An origin
+  includes the port: `localhost:3000` and `localhost:5173` each need their own
+  install.
+- On a plain `http://` page, other than one on `localhost`, `*.localhost`,
+  `127.x.x.x` or `[::1]`, the browser has no `crypto.subtle`, so the
   install and restore snippets throw. Pass the verified file's contents
   directly as the JavaScript tool's input, as for `eval-blocked` below.
 
@@ -153,15 +184,16 @@ happens in the context being protected.
 
    | Exit | Meaning | What you do |
    |---|---|---|
-   | 0 | Verified | Read `HELPER_FILE`, `HELPER_SHA256`, `HELPER_BYTES`, `HELPER_DOMAIN`, `HELPER_VERSION`, `HELPER_PATH_PREFIX`, `HELPER_CORE_READS`, `HELPER_ANY_HOST`, `HELPER_READS` (all tools, every module), `HELPER_WRITES`, and for each module `MODULE_<NAME>_FILE`, `_SHA256`, `_BYTES` (name upper-cased, `-` as `_`), then the `HELP_BEGIN` ... `HELP_END` blocks |
-   | 10 | No helper for this host or id | Continue without a helper. Say so once, briefly |
-   | 11 | Helper marked broken | Continue without a helper. Say so once |
+   | 0 | Verified | Read `HELPER_FILE`, `HELPER_SHA256`, `HELPER_BYTES`, `HELPER_DOMAIN`, `HELPER_VERSION`, `HELPER_PATH_PREFIX`, `HELPER_CORE_READS`, `HELPER_ANY_HOST`, `HELPER_LOCAL`, `HELPER_READS` (all tools, every module), `HELPER_WRITES`, and for each module `MODULE_<NAME>_FILE`, `_SHA256`, `_BYTES` (name upper-cased, `-` as `_`), the `HELPERS_ANY_HOST` lines, then the `HELP_BEGIN` ... `HELP_END` blocks |
+   | 10 | No helper for this host or id | Continue without a site helper. Say so once, briefly. For a hostname, `HELPERS_ANY_HOST` still lists the generic ones, and for a local address `HELPERS_LOCAL` the site helpers to consider |
+   | 11 | Helper marked broken | Continue without it. Say so once. `HELPERS_ANY_HOST` as for 10 |
    | 12 | **Hash mismatch** (core or any module) | **Hard stop for the helper. Tell the user. Do not retry.** Nothing was kept. Continue the task without it |
    | 13 | Unknown module name | Nothing was fetched; the available modules are on stdout. Pick from them and run again |
    | 2, 3, 4, 5 | Config, pin, download or manifest problem | Continue without a helper. Mention the one-line message once |
 
    If `HELPER_PATH_PREFIX` is set and the tab's path does not start with it,
-   the helper does not apply to this page yet; it will refuse to install.
+   the helper does not apply to this page yet; it will refuse to install
+   (except on a local address, with `HELPER_LOCAL=1`).
 
 7. **Install: the core first, then each module**, with the install snippet
    `snippets/install.js` (in the skill folder). Fill its placeholders:

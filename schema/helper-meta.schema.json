@@ -15,6 +15,10 @@
       "description": "Present, and true, exactly when the helper is generic: its domain starts with an underscore, matches is empty and it has no pathPrefix (tools/lib.mjs loadMeta enforces all four together).",
       "const": true
     },
+    "local": {
+      "description": "Present, and true, when a site helper also runs on a local copy of its site: on localhost, a name ending in .localhost, an IPv4 address or [::1], at any path. Every src file then inlines _lib/local.js. Never on a generic helper, which runs anywhere already.",
+      "const": true
+    },
     "version": {
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"

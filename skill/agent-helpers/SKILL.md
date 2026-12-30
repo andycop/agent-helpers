@@ -1,6 +1,6 @@
 ---
 name: agent-helpers
-description: Drive a website through named JavaScript functions that return structured data, instead of screenshots, clicks or improvised page-scraping snippets, using pinned and hash-verified helpers from the agent-helpers registry; and build new helpers for that registry. Use this whenever you are about to work in a browser tab on a site that has (or might have) a helper, for example the Companies House register (find-and-update.company-information.service.gov.uk), English Wikipedia or the Ideas Canvas on cgamanagement.co.uk; whenever you want to point the user at something on a web page or leave a comment beside it, on any site (the generic helper _assist); and whenever the user asks to add, write, extend, test or review a helper, or says "make a helper for this site". Check for a helper before writing your own DOM-reading JavaScript for a site. Needs a shell and a browser JavaScript evaluation tool.
+description: Drive a website through named JavaScript functions that return structured data, instead of screenshots, clicks or improvised page-scraping snippets, using pinned and hash-verified helpers from the agent-helpers registry; and build new helpers for that registry. Use this whenever you are about to work in a browser tab on a site that has (or might have) a helper, for example the Companies House register (find-and-update.company-information.service.gov.uk), English Wikipedia or the Ideas Canvas on cgamanagement.co.uk; whenever you want to point the user at something on a web page or leave a comment beside it, on any site (generic helpers, such as _assist, work everywhere); and whenever the user asks to add, write, extend, test or review a helper, or says "make a helper for this site". Check for a helper before writing your own DOM-reading JavaScript for a site. Needs a shell and a browser JavaScript evaluation tool.
 ---
 
 # agent-helpers
@@ -56,20 +56,25 @@ mean, or ask them to move their tab into your group.
    (`wrong-host`), so navigate your tab to the site before step 3. Set up
    the browser tools however your environment requires; this skill adds
    nothing to that.
-   A generic helper installs on any site. There is one, `_assist`: it puts a
-   numbered comment bubble beside any part of the page, for the person to
-   read. Fetch it by that id in place of the hostname when you need to show
-   the person something; a hostname lookup never offers it. Its modules
-   `forms` and `fill` read a page's forms, propose values the person accepts
-   with a click, and fill fields. They never submit.
+   Generic helpers install on any site. Step 1 lists them on every hostname
+   lookup, one `HELPERS_ANY_HOST=<id> <version> <bytes> <tools> <summary>`
+   line each, whether or not the site has its own helper. When the task calls
+   for one, run step 1 again with its id in place of the hostname. For
+   example, `_assist` puts a numbered comment bubble beside any part of the
+   page, to show the person something; its modules read forms and fill
+   them, never submitting.
+   On `localhost` or an IP address, step 1 (exit 10) also prints
+   `HELPERS_LOCAL`: site helpers that run on a local copy of their site. If the
+   page is one, run step 1 again with that key.
 1. **Look up and verify** (shell). `<skill>` is this skill's folder.
    ```sh
    set -a; . <skill>/pin.env; set +a
    <skill>/scripts/agent-fetch.sh "<tab hostname>" "<workdir>/agent-helpers"
    ```
-   Exit 10 or 11 means there is no usable helper: say so once and carry on
-   without. Exit 0 prints the path of the verified core file (`HELPER_FILE`),
-   its sha256, the install key (`HELPER_DOMAIN`) and one
+   Exit 10 or 11 means the site has no usable helper: say so once and carry
+   on without, but still read the `HELPERS_ANY_HOST` lines. Exit 0
+   prints the path of the verified core file (`HELPER_FILE`), its sha256, the
+   install key (`HELPER_DOMAIN`), the same lines and one
    `HELPER_MODULES_AVAILABLE` line per module with its size and tools, then
    the tool reference of the core and of each module fetched, each between
    `HELP_BEGIN <unit>` and `HELP_END`.

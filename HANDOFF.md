@@ -18,6 +18,24 @@ hash changed. The first one is `_assist`: `pin`, `unpin`, `clear`, `list`,
 `write.fill`, `write.applyProposal`), which never submit. The skill's `pin.env`
 does not reach it yet (item 1 below).
 
+**2026-12-30: generic helpers are offered on every site.** A lookup by
+hostname in `agent-fetch.sh` now also prints one `HELPERS_ANY_HOST` line per
+usable generic helper, also when the site has no helper (exit 10) or a broken
+one (exit 11). It is a listing only: fetching one still takes its id. A new
+generic helper needs no change to the skill text to be found. The script also
+accepts local addresses (`localhost`, `*.localhost`, IPv4, `[::1]`), for work on
+dev servers: always exit 10 and the list.
+
+**2026-12-30: site helpers on a local copy of their site.** A site helper with
+`"local": true` in `meta.json` also runs on a local address, at any path,
+through `_lib/local.js`; every other helper's dist is unchanged and the build
+checks it is inert there. A lookup by local address lists such helpers as
+`HELPERS_LOCAL`, and the agent decides whether the page is that site and
+fetches by key. Only `cgamanagement.co.uk` (1.1.0) sets it. Tried on the files
+of the `ideas-canvas` repo served as `localhost:8080` in Playwright: works on
+`demo/index.html`; the main `index.html` has no `window.ideas`, so there every
+tool returns `no-ideas-api`.
+
 ## What this is
 
 A registry of small JavaScript helpers that a browser agent (Claude in Chrome)
@@ -34,7 +52,7 @@ improvising without it, setup included.
 
 | Helper | Version | Shape | Notes |
 |---|---|---|---|
-| `cgamanagement.co.uk` (Ideas Canvas) | 1.0.0 | one file, 16.7 KB | Wraps the page's own `window.ideas` API. Has `write.*` tools. Dist changed since 1.0.0 without a version bump. |
+| `cgamanagement.co.uk` (Ideas Canvas) | 1.1.0 | one file, 17.0 KB | Wraps the page's own `window.ideas` API. Has `write.*` tools. Also runs on a local copy (`local`). |
 | `en.wikipedia.org` | 1.1.0 | core 21.4 KB + 3 modules | Parses pages. Predates the size and paging rules. |
 | `find-and-update.company-information.service.gov.uk` | 1.1.1 | core 8.9 KB + company, people, network | Reads same-origin pages without navigating. `mapNetwork` is the flagship tool. |
 | `www.gov.uk` | 2.0.0 | one file, 8,965 bytes | Reads the public Content API. 35 bytes under the limit. |
@@ -46,12 +64,13 @@ Also in the tree:
   enforces `maxDistBytes`, writes `manifest.json`), `verify.mjs`,
   `agent-fetch.sh` (pinned fetch, sha256 check, prints tool reference).
 - `helpers/_lib/`: `guard.js`, `dom.js`, `sameorigin.js` (HTML or JSON),
-  `register.js`, `module.js`, `fields.js` (forms and fields, for `_assist`).
+  `register.js`, `module.js`, `fields.js` (forms and fields, for `_assist`),
+  `local.js` (local address check, for helpers marked `local`).
 - `skill/agent-helpers/`: the skill that teaches an agent to use and build
   helpers. `SKILL.md`, `references/using.md`, `references/building.md`,
   `scripts/agent-fetch.sh` (must stay identical to `tools/agent-fetch.sh`),
   `snippets/install.js`, `restore.js`, `clear.js`, and `pin.env`.
-- Tests: 168 unit (`npm test`), 76 offline browser (`npm run test:fixture`),
+- Tests: 187 unit (`npm test`), 78 offline browser (`npm run test:fixture`),
   plus a live `contract.test.mjs` per helper.
 
 ## Verified, and not
@@ -123,12 +142,13 @@ Decisions waiting on Andy:
    without Andy.
 2. Whether the repo goes back to private (pinned fetch would then need
    another route).
-3. Bump the `cgamanagement.co.uk` version.
+3. Done 2026-12-30: `cgamanagement.co.uk` is now 1.1.0.
 4. Whether `dist` should be made more readable.
 5. `maxDistBytes` stays at 9000 per file unless Andy agrees otherwise.
 6. The Outline spec's R4 needs the same generic-helper amendment as the README
    (a site helper is inert elsewhere; a generic helper runs anywhere, with no
-   site knowledge and no network, and is listed with `anyHost`).
+   site knowledge and no network, and is listed with `anyHost`), and the local
+   one (a site helper marked `local` also runs on a local address).
 
 Work candidates, in suggested order:
 

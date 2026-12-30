@@ -36,8 +36,10 @@ Two ways a helper can work across pages:
 and works there only. A generic helper works on any website: its id starts
 with an underscore (never valid in a hostname, so an id and a site cannot
 collide), its `meta.json` has `"anyHost": true` and `"matches": []`, and it
-is fetched by that id when the task calls for it, never by hostname. It holds
-no knowledge of any site and makes no network request.
+is fetched by that id when the task calls for it. It holds no knowledge of any
+site and makes no network request. Generic helpers are on offer everywhere:
+every lookup by hostname also lists them, whether or not the site has a
+helper, and fetches none of them.
 
 **Output-size cap.** Tool results go straight into the agent's context, and
 browser tools cut long results, so a helper keeps each result's JSON small.
@@ -66,7 +68,7 @@ below.
 - **R1** The visited domain is an index key, never a source: nothing is loaded from the site being automated.
 - **R2** The trust anchor is a full 40-character commit SHA in the agent's own config; never a branch or tag.
 - **R3** The sha256 of each dist file is checked before evaluation; a mismatch is a hard stop reported to the user.
-- **R4** A site helper asserts its own hostname (and path prefix) and is inert anywhere else. A generic helper runs anywhere, so it carries no site knowledge and no network access, and is listed with `anyHost` in the manifest.
+- **R4** A site helper asserts its own hostname (and path prefix) and is inert anywhere else, except that one marked `local` in `meta.json` also runs on a local address (`localhost`, `*.localhost`, an IPv4 address, `[::1]`), at any path, for work on a local copy of the site. The check is in the helper's own code, and the build tests it. A generic helper runs anywhere, so it carries no site knowledge and no network access, and is listed with `anyHost` in the manifest.
 - **R5** Helpers never contact a third party (lint in `tools/build.mjs`; the only network call allowed is the same-origin wrapper `_lib/sameorigin.js`).
 - **R6** Helpers never touch credentials, cookies or browser storage (lint in `tools/build.mjs`).
 - **R7** Reads sit on the API root, writes under `api.write.*`; the agent asks the user before any write. A write changes the site's data or what the site would be sent. Drawing an overlay the person can close (`_assist` pins) does neither, so it counts as a read; so does a proposal in one (`propose`), because only the person's own click sets the field.
@@ -82,7 +84,8 @@ schema/                       manifest.schema.json, helper-meta.schema.json
 helpers/_lib/                 guard.js (host check, install), dom.js (selectors, waits),
                               sameorigin.js (same-origin GET of a page or JSON, page budget),
                               register.js (core side of modules), module.js (module side),
-                              fields.js (a page's forms and fields, shared by the _assist modules)
+                              fields.js (a page's forms and fields, shared by the _assist modules),
+                              local.js (local address check, only for helpers marked local)
 helpers/<domain>/meta.json    authored metadata, including any modules (addition to the spec layout)
 helpers/<domain>/src/index.js authored helper, or its core
 helpers/<domain>/src/tools/<module>.js  authored module (optional)
@@ -144,8 +147,8 @@ Notes on the build:
   before `} ) ] . , ; : ? =`); every other line break is kept. It never
   renames anything and has no dependency. The src keeps its comments; a
   comment-only change to src leaves the dist and its hash unchanged. Sizes on
-  2026-12-11: `cgamanagement.co.uk` 27571 bytes as first committed, 16736
-  now; `en.wikipedia.org` 55424 bytes through the old unstripped build, 32829
+  2026-12-11: `cgamanagement.co.uk` 27571 bytes as first committed, then 16736
+  (16989 since 1.1.0); `en.wikipedia.org` 55424 bytes through the old unstripped build, 32829
   as one stripped file, now a 21408-byte core plus modules of 2196
   (`infobox`), 3880 (`links`) and 4395 (`refs-langs`); Companies House 13826
   as one file, now an 8868-byte core plus modules of 3423 (`company`), 3386
@@ -182,6 +185,10 @@ Notes on the build:
   that a helper is inert on a foreign host, it installs a generic helper on
   two unrelated hosts. A generic helper that inlines `_lib/sameorigin.js`, in
   its core or a module, fails the build.
+- **Local copies.** `"local": true` in a site helper's `meta.json` goes with
+  `_lib/local.js` in the marker of its core and every module; the build refuses
+  one without the other. It installs such a helper on five local addresses at
+  `/`, and checks that every other site helper is inert on them.
 - `meta.json` must agree with the helper's own constants and with what the
   built dist really exposes (checked by running it in `node:vm`), or the build
   fails.
@@ -295,7 +302,8 @@ the agent's shell, outside the browser:
    for `www.` hosts; `agent-fetch.sh` prints it as `HELPER_DOMAIN`.)
 3. Fetch `manifest.json` from the pinned SHA.
 4. Look up the hostname by exact match. No entry or `broken`: continue without a helper.
-   A generic helper is fetched by its id when the task calls for it, whatever the site.
+   The lookup also lists the generic helpers, whatever the site; one is
+   fetched by its id when the task calls for it.
 5. Fetch the entry's `path`, and each module the agent chose, from the same SHA.
 6. Check every sha256. Any mismatch: abort, tell the user, never evaluate,
    keep nothing.
@@ -316,12 +324,21 @@ AGENT_HELPERS_SHA=<40-hex commit sha> \
 ```
 
 Usage: `agent-fetch.sh <host | _generic-id> <outdir> [module ...]`. Every file is
-downloaded under a temporary name and verified before any is kept. stdout:
+downloaded under a temporary name and verified before any is kept. The host is
+the tab's `location.hostname`, without a port. A local address (`localhost`,
+`*.localhost`, an IPv4 address, `[::1]`) has no helper bound to it, so it always
+gives exit 10, the generic helpers, and one `HELPERS_LOCAL=key version bytes
+summary` line per site helper marked `local` (one empty line if there is none);
+fetch one of those by its key. stdout:
 `HELPER_FILE`, `HELPER_DOMAIN`, `HELPER_VERSION`, `HELPER_PATH_PREFIX`,
 `HELPER_SHA256`, `HELPER_BYTES`, `HELPER_READS` (union), `HELPER_WRITES`
 (union), `HELPER_CORE_READS`, `HELPER_ANY_HOST` (1 for a generic helper, 0
-for a site helper), one `HELPER_MODULES_AVAILABLE=name bytes reads
-summary` line per module (one empty line for a single-file helper), and per
+for a site helper), `HELPER_LOCAL` (1 for a site helper that also runs on a
+local address), one `HELPER_MODULES_AVAILABLE=name bytes reads
+summary` line per module (one empty line for a single-file helper), one
+`HELPERS_ANY_HOST=id version bytes tools summary` line per usable generic
+helper (one empty line if there is none; core size and tools; printed for a
+lookup by hostname only, also on exits 10, 11 and 13), and per
 requested module `MODULE_<NAME>_FILE`, `_SHA256`, `_BYTES` (upper case, `-`
 as `_`); then, after all `KEY=value` lines, the tool reference of the core and
 of each requested module, one block each between `HELP_BEGIN <unit>` and

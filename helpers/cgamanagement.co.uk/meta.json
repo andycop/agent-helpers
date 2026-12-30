@@ -1,8 +1,9 @@
 {
   "domain": "cgamanagement.co.uk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "matches": ["cgamanagement.co.uk", "www.cgamanagement.co.uk"],
   "pathPrefix": "/tools/idea-canvas/",
+  "local": true,
   "summary": "Read and edit an Ideas canvas as data",
   "reads": ["getCanvas", "listNodes", "findNodes", "listCanvases", "getChanges"],
   "writes": ["write.addNodes", "write.moveNodes", "write.setFields"],

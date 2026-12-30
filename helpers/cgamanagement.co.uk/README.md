@@ -8,9 +8,10 @@ from spec section 8.
 
 | | |
 |---|---|
-| Version | 1.0.0 |
+| Version | 1.1.0 |
 | matches | `cgamanagement.co.uk`, `www.cgamanagement.co.uk` (exact) |
 | pathPrefix | `/tools/idea-canvas/` |
+| local | true: also runs on a local copy of the canvas, see below |
 | requiresAuth | false (public page, canvases live in the visitor's own browser) |
 | Reads | `getCanvas`, `listNodes`, `findNodes`, `listCanvases`, `getChanges` |
 | Writes | `write.addNodes`, `write.moveNodes`, `write.setFields` |
@@ -25,6 +26,21 @@ step for the person, and logged in the page's Changes panel with via `api`
 (pass `{ agent, note }` to label it). The helper always sets the command's op
 itself, so a write cannot be turned into a delete. Not exposed in v1: delete,
 `newCanvas`, `openCanvas`.
+
+## On a local copy
+
+`"local": true` lets the helper run on a development copy of the canvas: on
+`localhost`, a name ending in `.localhost`, an IPv4 address or `[::1]`, at any
+port and path (the path prefix applies to the public site only). Everywhere
+else it is inert, as before.
+
+A local address does not say which app is running there, so the helper installs
+on any local page and leaves the rest to its usual checks: where the page has
+no `window.ideas`, every tool returns `no-ideas-api` after a wait of 2 seconds,
+and where it has another version, `unsupported-ideas-version`. A local page
+must publish `window.ideas` for the helper to be of any use. In the
+`ideas-canvas` repo on 2026-12-30 that is `demo/index.html`; the main
+`index.html` does not have it.
 
 ## Selector strategy
 
@@ -55,6 +71,8 @@ has re-rendered).
   console message "Ideas: scripts and AI agents can read and edit this canvas
   with window.ideas".
 
+Running on a local copy changes nothing here: it is the owner's own app.
+
 ## Testing
 
 - Unit tests (`npm test`) run the built dist in a `node:vm` context against a
@@ -65,6 +83,8 @@ has re-rendered).
   checks every declared read's shape, idempotency and clean re-install, and
   checks the same dist is inert on `https://example.com/` and on
   `https://cgamanagement.co.uk/` (outside the path prefix).
+- `tests/local.test.mjs` and `tests/browser/cgamanagement.co.uk.fixture.mjs`
+  cover local addresses against a stub `window.ideas`.
 - **Write tools are not contract-tested live** (spec section 7). The site has
   no sandbox. Writes only touch the test browser's own local copy of a canvas,
   so a live write test would be harmless, but it is left out to keep to the
