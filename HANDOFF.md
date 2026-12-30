@@ -12,7 +12,9 @@ longer has to belong to one site. An id that starts with an underscore names a
 helper that works on any website: `anyHost: true`, no `matches`, no network,
 fetched by id with `agent-fetch.sh _<id>`. The build, both schemas, verify,
 the fetch script and the skill all know about it; no existing helper's dist or
-hash changed.
+hash changed. The first one is `_assist`: `pin`, `unpin`, `clear`, `list`,
+`changes`, a port of the pins in Andy's agent-framework. The skill's `pin.env`
+does not reach it yet (item 1 below).
 
 ## What this is
 
@@ -34,6 +36,7 @@ improvising without it, setup included.
 | `en.wikipedia.org` | 1.1.0 | core 21.4 KB + 3 modules | Parses pages. Predates the size and paging rules. |
 | `find-and-update.company-information.service.gov.uk` | 1.1.1 | core 8.9 KB + company, people, network | Reads same-origin pages without navigating. `mapNetwork` is the flagship tool. |
 | `www.gov.uk` | 2.0.0 | one file, 8,965 bytes | Reads the public Content API. 35 bytes under the limit. |
+| `_assist` | 1.0.0 | one file, 7.4 KB | Generic. Comment bubbles on any page. Not yet tried in Claude in Chrome. |
 
 Also in the tree:
 

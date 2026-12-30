@@ -1,12 +1,12 @@
 # agent-helpers
 
-A pinned, verified registry of per-domain JavaScript helpers for browser
-agents. An agent fetches a helper from this repository at a fixed commit,
+A pinned, verified registry of JavaScript helpers for browser agents, most for
+one site each, some for any website. An agent fetches a helper from this repository at a fixed commit,
 checks its hash, and evaluates it in the page, so it can drive the site through
 named functions that return structured data instead of screenshots and clicks.
 
 Normative spec: the Outline document "Spec: agent-helpers - a pinned, verified
-helper registry for browser agents". This repo is a proof of concept with four
+helper registry for browser agents". This repo is a proof of concept with five
 helpers:
 
 | Helper | Site | Reads | Writes |
@@ -15,6 +15,7 @@ helpers:
 | [`en.wikipedia.org`](helpers/en.wikipedia.org/README.md) | English Wikipedia articles, `/wiki/` (reads the DOM and `mw.config`) | 8 (4 in the core, modules `infobox`, `links`, `refs-langs`) | none (read-only) |
 | [`find-and-update.company-information.service.gov.uk`](helpers/find-and-update.company-information.service.gov.uk/README.md) | Companies House register, any page (injected once, reads other pages same-origin) | 9 (`more` in the core, modules `company`, `people`, `network`) | none (read-only) |
 | [`www.gov.uk`](helpers/www.gov.uk/README.md) | GOV.UK content pages, through GOV.UK's public Content API on the same origin (the tab's page, or another by path) | 6 (one file) | none (read-only) |
+| [`_assist`](helpers/_assist/README.md) | Any website (generic): numbered comment bubbles beside parts of the page, for the person to read | 5 | none |
 
 Two ways a helper can work across pages:
 
@@ -68,7 +69,7 @@ below.
 - **R4** A site helper asserts its own hostname (and path prefix) and is inert anywhere else. A generic helper runs anywhere, so it carries no site knowledge and no network access, and is listed with `anyHost` in the manifest.
 - **R5** Helpers never contact a third party (lint in `tools/build.mjs`; the only network call allowed is the same-origin wrapper `_lib/sameorigin.js`).
 - **R6** Helpers never touch credentials, cookies or browser storage (lint in `tools/build.mjs`).
-- **R7** Reads sit on the API root, writes under `api.write.*`; the agent asks the user before any write.
+- **R7** Reads sit on the API root, writes under `api.write.*`; the agent asks the user before any write. A write changes the site's data or what the site would be sent. Drawing an overlay the person can close (`_assist` pins) does neither, so it counts as a read.
 - **R8** Helpers use the semantic UI layer or the site's own published page API, never private endpoints.
 - **R9** No helper for a site whose terms prohibit automation; each README records the dated judgement.
 - **R10** Any failure means the agent proceeds without a helper, never with a partial one.
@@ -354,6 +355,6 @@ the pin is bypassed.
 - The SKILL.md and the snippets are drafts and have not been trialled in a
   real agent session; the snippets are tested in Playwright (offline, and
   live on Companies House), not through an agent's own browser tool.
-- Four helpers, all on public pages. The spec's intended second target (a
+- Four site helpers, all on public pages, and one generic helper. The spec's intended second target (a
   client-owned app with no API, section 8) will raise test-account questions
   (open decision 4).

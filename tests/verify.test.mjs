@@ -56,7 +56,9 @@ test("verify fails when _lib changed but dist was not rebuilt", (t) => {
 
 test("verify fails on a manifest that breaks its schema", (t) => {
   const root = scratchRepo(t);
-  edit(manifest(root), (s) => s.replace('"status": "ok"', '"status": "maybe"'));
+  const m = JSON.parse(readFileSync(manifest(root), "utf8"));
+  m.helpers[DOMAIN].status = "maybe";
+  writeFileSync(manifest(root), canonicalJSON(m));
   const r = runTool("verify.mjs", ["--root", root]);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /fails manifest\.schema\.json: \$\.helpers\.cgamanagement\.co\.uk\.status/);

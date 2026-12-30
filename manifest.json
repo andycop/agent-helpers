@@ -1,6 +1,35 @@
 {
-  "generatedAt": "2026-12-11T18:48:56Z",
+  "generatedAt": "2026-12-30T10:39:04Z",
   "helpers": {
+    "_assist": {
+      "anyHost": true,
+      "bytes": 7382,
+      "coreReads": [
+        "pin",
+        "unpin",
+        "clear",
+        "list",
+        "changes"
+      ],
+      "help": "_assist 1.0.0, any page. Async; failure {ok:false,reason,error}\npin(target, text, {from: name}?): comment bubble. target: selector or {selector?,text?,nth?}, text as seen or labelled\n  max 6 pins, 300 characters; no frames; lost on navigation\nunpin(n) clear() list(): n|shown or off screen|on\nchanges(): new since last call, n|closed, cleared or gone|by|on; left: call again",
+      "lastVerified": "2026-12-30",
+      "matches": [],
+      "modules": {},
+      "path": "helpers/_assist/dist/index.js",
+      "reads": [
+        "pin",
+        "unpin",
+        "clear",
+        "list",
+        "changes"
+      ],
+      "requiresAuth": false,
+      "sha256": "0e28734190ed4f83ab34d8a3ccd879137f38f9a026a9abae78845d2e8ba0a17c",
+      "status": "ok",
+      "summary": "Any website: mark parts of the page with numbered comment bubbles for the person to read, and hear when they close one",
+      "version": "1.0.0",
+      "writes": []
+    },
     "cgamanagement.co.uk": {
       "bytes": 16736,
       "coreReads": [

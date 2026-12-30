@@ -1,0 +1,11 @@
+{
+  "domain": "_assist",
+  "version": "1.0.0",
+  "anyHost": true,
+  "matches": [],
+  "summary": "Any website: mark parts of the page with numbered comment bubbles for the person to read, and hear when they close one",
+  "reads": ["pin", "unpin", "clear", "list", "changes"],
+  "writes": [],
+  "requiresAuth": false,
+  "maxDistBytes": 9000
+}

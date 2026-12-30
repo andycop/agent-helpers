@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Assist fixture: plain</title>
+<style>
+  body { margin: 20px; font: 16px sans-serif; }
+  .gone { display: none; }
+  #far { margin-top: 3000px; }
+  #scroller { height: 80px; overflow: auto; width: 300px; }
+</style>
+</head>
+<body>
+<h1>Orders</h1>
+<nav aria-label="Main menu"><a href="#a">Home</a> <a href="#b">Reports</a></nav>
+<p id="intro">Welcome back. Choose <b>an order</b> to see it.</p>
+<button id="save" style="outline: 1px dotted blue; color: green">Save <span>changes</span></button>
+<button id="cancel">Cancel</button>
+<button class="gone">Archive</button>
+<details><summary>More</summary><button id="tucked">Export all</button></details>
+<label for="email">Email address</label> <input id="email" name="email" value="typed@secret.example">
+<ul id="rows">
+  <li><span>Order 1</span> <button>Delete</button></li>
+  <li><span>Order 2</span> <button>Delete</button></li>
+  <li><span>Order 3</span> <button>Delete</button></li>
+</ul>
+<div id="app"></div>
+<p id="far">Far down the page</p>
+<div style="height: 1500px"></div>
+</body>
+</html>

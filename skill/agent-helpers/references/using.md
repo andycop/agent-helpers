@@ -54,6 +54,20 @@ installed beside a site's own helper.
 scripts/agent-fetch.sh _assist "<workspace>/agent-helpers" [module ...]
 ```
 
+`_assist` is the one there is. Use it to show the person something on the page
+they are looking at, in place of describing where it is:
+
+```js
+await window.__agentHelpers["_assist"].pin({ text: "Save changes" }, "Press this when the total is right", { from: "Claude" })
+```
+
+`pin` draws a frame and a numbered bubble; say "see pin 1" in the chat. Check
+the `on` it returns: that is the element it chose. Keep to the one or two pins
+that matter, and clear them when the point is made. `changes()` tells you when
+the person closed one; read a close as "seen", not as an answer. Pins are
+declared as reads and need no permission, but they appear on the person's
+screen, so pin what they asked about.
+
 Everything else is the same: the same exit codes, hash checks and snippets,
 with the id as `"<DOMAIN>"` and as the install key
 (`window.__agentHelpers["_assist"]`). The script prints `HELPER_ANY_HOST=1`

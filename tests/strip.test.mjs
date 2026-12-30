@@ -83,7 +83,8 @@ test("idempotent, and every real helper still compiles and keeps its strings", (
     const out = stripJs(src);
     assert.equal(stripJs(out), out, d);
     assert.ok(!/\/\*|\/\/ /.test(out.replace(/"(?:[^"\\]|\\.)*"/g, "\"\"")), `${d}: no comment left outside strings`);
-    const strings = (s) => s.match(/"(?:[^"\\\n]|\\.)*"/g) || [];
+    // A regex literal that is one character class is taken whole, so a quote in it does not pair with a string's.
+    const strings = (s) => s.match(/\/\[(?:[^\]\\\n]|\\.)*\]\/|"(?:[^"\\\n]|\\.)*"/g) || [];
     assert.deepEqual(strings(out), strings(src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")), `${d}: string literals unchanged`);
   }
 });

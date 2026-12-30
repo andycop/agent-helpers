@@ -1,6 +1,6 @@
 ---
 name: agent-helpers
-description: Drive a website through named JavaScript functions that return structured data, instead of screenshots, clicks or improvised page-scraping snippets, using pinned and hash-verified helpers from the agent-helpers registry; and build new helpers for that registry. Use this whenever you are about to work in a browser tab on a site that has (or might have) a helper, for example the Companies House register (find-and-update.company-information.service.gov.uk), English Wikipedia or the Ideas Canvas on cgamanagement.co.uk, and whenever the user asks to add, write, extend, test or review a helper, or says "make a helper for this site". Check for a helper before writing your own DOM-reading JavaScript for a site. Needs a shell and a browser JavaScript evaluation tool.
+description: Drive a website through named JavaScript functions that return structured data, instead of screenshots, clicks or improvised page-scraping snippets, using pinned and hash-verified helpers from the agent-helpers registry; and build new helpers for that registry. Use this whenever you are about to work in a browser tab on a site that has (or might have) a helper, for example the Companies House register (find-and-update.company-information.service.gov.uk), English Wikipedia or the Ideas Canvas on cgamanagement.co.uk; whenever you want to point the user at something on a web page or leave a comment beside it, on any site (the generic helper _assist); and whenever the user asks to add, write, extend, test or review a helper, or says "make a helper for this site". Check for a helper before writing your own DOM-reading JavaScript for a site. Needs a shell and a browser JavaScript evaluation tool.
 ---
 
 # agent-helpers
@@ -56,7 +56,10 @@ mean, or ask them to move their tab into your group.
    (`wrong-host`), so navigate your tab to the site before step 3. Set up
    the browser tools however your environment requires; this skill adds
    nothing to that.
-   A generic helper (an id that starts with `_`) installs on any site.
+   A generic helper installs on any site. There is one, `_assist`: it puts a
+   numbered comment bubble beside any part of the page, for the person to
+   read. Fetch it by that id in place of the hostname when you need to show
+   the person something; a hostname lookup never offers it.
 1. **Look up and verify** (shell). `<skill>` is this skill's folder.
    ```sh
    set -a; . <skill>/pin.env; set +a
