@@ -116,6 +116,10 @@ Not verified:
   is not a current priority.
 - BBC News was refused under the terms check: its `robots.txt` rules out
   agentic AI and automated extraction.
+- Generic helpers on any site (2026-12-30): "if I call an agent into a
+  website with me, that is on me". The terms check decides whether a site
+  helper is built. It does not stop a generic helper being used on a page the
+  person has brought the agent to, and the agent should not raise it there.
 
 ## Things learned the hard way
 

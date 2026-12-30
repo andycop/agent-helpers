@@ -123,5 +123,6 @@ sent, so the agent asks first.
 ## Terms record
 
 2026-12-30: none needed. The helper is for no particular site, requests
-nothing and collects nothing. Whether an agent may work on a given site is
-judged for that site, not here.
+nothing and collects nothing. The person who brings an agent onto a site with
+them takes responsibility for that (Andy, 2026-12-30), so a generic helper is
+not held back by a terms check that refused a site helper for the same site.
