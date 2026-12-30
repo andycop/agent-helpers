@@ -2,12 +2,14 @@
 // tests without a browser: elements with rectangles set by the test, shadow
 // roots, events, and selectors of the forms tag, #id, [attr], [attr='v'] and
 // comma lists of them. Real layout, CSS, CSP and modal dialogs are tested in
-// tests/browser/_assist.fixture.mjs.
+// tests/browser/_assist.fixture.mjs. Field is a form control, with the value,
+// checked and labels the form modules read; real forms, handles by position
+// and controlled inputs are in tests/browser/_assist-forms.fixture.mjs.
 
 import { makeContext } from "../tools/lib.mjs";
 
 class Text {
-  constructor(t) { this.data = String(t); }
+  constructor(t) { this.data = String(t); this.nodeType = 3; }
   get textContent() { return this.data; }
 }
 
@@ -29,6 +31,10 @@ export class El {
   get id() { return this.attrs.id || ""; }
   get name() { return this.attrs.name || ""; }
   get ariaLabel() { return this.attrs["aria-label"] ?? null; }
+  get childNodes() { return this.kids; }
+  get parentElement() { return this.parentNode; }
+  contains(e) { return e === this || this.all().includes(e); }
+  animate(frames, ms) { const a = { frames, ms, cancel: () => { a.cancelled = true; } }; (this.animations ||= []).push(a); return a; }
   get children() { return this.kids.filter((k) => k instanceof El); }
   get isConnected() { let e = this; while (e.parentNode) e = e.parentNode; return e.root === true; }
   get textContent() { return this.kids.map((k) => k.textContent).join(""); }
@@ -66,6 +72,7 @@ export class El {
   click() { this.dispatchEvent({ type: "click", bubbles: true, stopPropagation() { this.bubbles = false; } }); }
   all() { return this.children.flatMap((c) => [c, ...c.all()]); }
   matches(sel) {
+    if (sel === ":disabled") return "disabled" in this.attrs;
     return sel.split(",").some((s) => {
       const m = /^([a-z][a-z0-9]*|\*)?(?:#([\w-]+))?(?:\[([\w-]+)(?:='([^']*)')?\])?$/i.exec(s.trim());
       if (!m || !s.trim()) throw Object.assign(new Error(`'${sel}' is not a valid selector`), { name: "SyntaxError" });
@@ -76,6 +83,35 @@ export class El {
   querySelectorAll(sel) { return this.all().filter((e) => e.matches(sel)); }
   closest(sel) { for (let e = this; e instanceof El; e = e.parentNode) if (e.matches(sel)) return e; return null; }
 }
+
+export class Field extends El {
+  constructor(tag, attrs = {}, ...kids) {
+    super(tag, attrs, ...kids);
+    this.v = attrs.value ?? "";
+    this.on = "checked" in attrs;
+    this.maxLength = Number(attrs.maxlength ?? -1);
+  }
+  get type() { return this.tagName === "INPUT" ? this.attrs.type || "text" : this.tagName.toLowerCase() + (this.tagName === "SELECT" ? "-one" : ""); }
+  get value() { return this.tagName === "SELECT" ? this.options.find((o) => o.selected)?.value ?? "" : /^(checkbox|radio)$/.test(this.type) ? this.attrs.value ?? "on" : this.v; }
+  set value(v) { this.v = this.type === "number" && isNaN(v) ? "" : String(v); }
+  get checked() { return this.on; }
+  get readOnly() { return "readonly" in this.attrs; }
+  get required() { return "required" in this.attrs; }
+  get placeholder() { return this.attrs.placeholder || ""; }
+  get form() { return this.closest("form"); }
+  get labels() { const l = this.closest("label"); return l ? [l] : []; }
+  get options() { return this.tagName === "SELECT" ? this.children : undefined; }
+  // As a browser does: a click sets the box, then fires click, input, change.
+  click() {
+    this.on = this.type === "radio" || !this.on;
+    for (const type of ["click", "input", "change"]) this.dispatchEvent({ type, bubbles: true });
+  }
+}
+
+export const select = (name, ...options) => new Field("select", { name }, ...options.map(([value, text, now]) => {
+  const o = new El("option", { value }, text);
+  return Object.assign(o, { value, text, selected: !!now, disabled: false });
+}));
 
 // A page: a vm context for runDist with a fake document, a window of 1000 by
 // 800, and the listeners and timers the helper asks for, held for the test.
@@ -90,6 +126,10 @@ export function fakePage(hostname = "www.first-site.example") {
     documentElement: body,
     body,
     createElement: (t) => new El(t),
+    getElementById: (i) => body.all().find((e) => e.id === i) || null,
+    // Events bubble to the body and stop there, so that stands for capture.
+    addEventListener: (t, f) => body.addEventListener(t, f),
+    removeEventListener: (t, f) => body.removeEventListener(t, f),
     querySelectorAll: (s) => (s === "body *" ? body.all() : body.querySelectorAll(s))
   };
   const ctx = makeContext({
@@ -98,6 +138,7 @@ export function fakePage(hostname = "www.first-site.example") {
       document,
       innerWidth: 1000,
       innerHeight: 800,
+      Event: class { constructor(type, o) { Object.assign(this, { type }, o); } },
       Date: { now: () => clock.now },
       // Waiting costs no real time: the clock jumps on.
       setTimeout: (f, ms) => { clock.now += ms; return setImmediate(f); },

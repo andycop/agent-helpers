@@ -26,6 +26,11 @@
                      them again and finds a redrawn target again
      The agent's text only ever becomes text nodes (append with a string).
 
+     This file is the core: the pins, and what the two modules need of them.
+       src/tools/forms.js   listForms, getFields, more: read a page's forms
+       src/tools/fill.js    propose, write.fill, write.applyProposal
+     A module gets shared code from api.__core (the last lines of this file).
+
      Size: the build holds this file to maxDistBytes, so it is written
      tersely; comments are free. The constants below are read by
      tools/build.mjs and must stay one-line JSON literals. ANY_HOST says that
@@ -33,11 +38,11 @@
   var DOMAIN = "_assist";
   var ANY_HOST = true;
   var MATCHES = [];
-  var VERSION = "1.0.0";
+  var VERSION = "1.1.0";
   var READS = ["pin", "unpin", "clear", "list", "changes"];
   var WRITES = [];
 
-  /* _lib/guard.js is inlined here by the build */
+  /* _lib/guard.js and _lib/register.js are inlined here by the build */
 
   /* The attribute on each host element: its pin's number. */
   var TAG = "data-agent-pin";
@@ -116,10 +121,12 @@
 
   /* ---- pins ---- */
 
-  /* Take a pin away and record why: outcome closed, cleared or gone, by
-     person, agent or page. */
+  /* Take a pin away, once, and record why: outcome closed, cleared or gone
+     (or a proposal's, fill.js), by person, agent or page. p.off is a module's
+     own clean-up. */
   var end = (p, outcome, by) => {
-    pins.delete(p.n);
+    if (!pins.delete(p.n)) return;
+    p.off?.();
     p.host.remove();
     log = [...log, row(p.n, outcome, by, p.on)].slice(-40);
     place();
@@ -141,12 +148,9 @@
       if (e) {
         p.el = e;
         p.last = now;
-      } else if (now - p.last > 5000) {
-        end(p, "gone", "page");
-        continue;
-      }
+      } else if (now - p.last > 5000) end(p, "gone", "page");
       r = e && seen(e);
-      p.shown = !!r && r.bottom > 0 && r.top < H && r.right > 0 && r.left < W;
+      p.shown = r && r.bottom > 0 && r.top < H && r.right > 0 && r.left < W;
       if (!p.shown) {
         p.host.remove();
         continue;
@@ -179,29 +183,31 @@
     need(n < 7, "busy", "6 pins at most");
     return n;
   };
-  /* A new pin on el. again() finds the target anew, or gives nothing. */
-  var add = (el, again, text, from) => {
+  /* A new pin on el. again() finds the target anew, or gives nothing. more:
+     what a module puts under the text. */
+  var add = (el, again, text, from, ...more) => {
     var n = free(), p = { n, el, again, on: describe(el) };
     p.frame = mk("div", "position:fixed;pointer-events:none;border:3px solid " + INK);
     p.box = mk(
       "div",
-      "position:fixed;width:max-content;max-width:280px;padding:7px 9px;font:13px/1.4 sans-serif;overflow-wrap:anywhere;color:#111;background:#fff;border-radius:8px;box-shadow:0 2px 9px #0006;border:2px solid " + INK,
+      "position:fixed;width:max-content;max-width:280px;padding:8px;font:13px/1.4 sans-serif;overflow-wrap:anywhere;color:#111;background:#fff;border-radius:8px;box-shadow:0 2px 9px #0006;border:2px solid " + INK,
       mk(
         "div",
-        "display:flex;gap:6px;margin-bottom:5px",
+        "display:flex;gap:6px",
         mk("b", "flex:1;color:" + INK, norm(from || "AI", 40) + " " + n),
         /* Offered from the second pin on. */
         n > 1 ? button("Clear all", () => endAll("closed", "person")) : "",
         button("Close", () => end(p, "closed", "person"))
       ),
-      text
+      text,
+      ...more
     );
     var h = (p.host = mk("div", "all:initial"));
     h.setAttribute(TAG, n);
     h.popover = "manual";
     /* A click in a bubble is not a click on the page: without this a menu
        that closes on an outside click would close. */
-    h.onclick = h.onmousedown = h.onpointerdown = (e) => e.stopPropagation();
+    h.onclick = h.onpointerdown = h.onmousedown = (e) => e.stopPropagation();
     h.attachShadow({ mode: "open" }).append(p.frame, p.box);
     pins.set(n, p);
     place();
@@ -215,7 +221,7 @@
     var k = t?.nth ?? 1, until = Date.now() + 2000, m, n, p;
     need(t && (t.selector || norm(t.text)), "bad-input", "target: selector or {selector?,text?,nth?}");
     text = typeof text == "string" && norm(text);
-    need(text && text.length <= 300, "bad-input", "text: 1 to 300 characters");
+    need(text && text.length <= 300, "bad-input", "text: 1 to 300 long");
     free();
     while (!(m = find(t))[k - 1] && Date.now() < until) await new Promise((f) => setTimeout(f, 100));
     need(!dead, "replaced");
@@ -229,16 +235,19 @@
   };
 
   var HELP = [
-    "_assist " + VERSION + ", any page. Async; failure {ok:false,reason,error}",
+    "_assist " + VERSION + ". Async; failure {ok:false,reason,error}",
     "pin(target, text, {from: name}?): comment bubble. target: selector or {selector?,text?,nth?}, text as seen or labelled",
-    "  max 6 pins, 300 characters; no frames; lost on navigation",
-    "unpin(n) clear() list(): n|shown or off screen|on",
-    "changes(): new since last call, n|closed, cleared or gone|by|on; left: call again"
+    "  max 6, 300 characters; no frames; lost on navigation",
+    "unpin(n) clear() list(): n|shown?|on",
+    "changes() since last call: n|closed, cleared or gone|by|on; left: call again"
   ].join("\n");
 
+  /* The second object is api.__core, for the modules: input (need, norm),
+     output (row, tool), elements (seen, mk, button) and pins (pins, add,
+     end), each documented where it is defined. */
   return __guard.install(
     DOMAIN,
-    {
+    __reg({
       __meta: { domain: DOMAIN, version: VERSION, reads: READS, writes: WRITES, help: () => HELP },
       pin: tool(pin),
       unpin: tool((n) => {
@@ -249,7 +258,7 @@
       list: tool(() => ({ lines: [...pins.values()].map((p) => row(p.n, p.shown ? "shown" : "off screen", p.on)) })),
       /* Five entries fit one result; the rest wait for the next call. */
       changes: tool(() => ({ lines: log.splice(0, 5), left: log.length }))
-    },
+    }, { need, norm, row, tool, seen, mk, button, pins, add, end }),
     () => {
       dead = 1;
       endAll();

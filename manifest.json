@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-30T10:39:04Z",
+  "generatedAt": "2026-12-30T10:49:53Z",
   "helpers": {
     "_assist": {
       "anyHost": true,
-      "bytes": 7382,
+      "bytes": 8995,
       "coreReads": [
         "pin",
         "unpin",
@@ -11,24 +11,59 @@
         "list",
         "changes"
       ],
-      "help": "_assist 1.0.0, any page. Async; failure {ok:false,reason,error}\npin(target, text, {from: name}?): comment bubble. target: selector or {selector?,text?,nth?}, text as seen or labelled\n  max 6 pins, 300 characters; no frames; lost on navigation\nunpin(n) clear() list(): n|shown or off screen|on\nchanges(): new since last call, n|closed, cleared or gone|by|on; left: call again",
+      "help": "_assist 1.1.0. Async; failure {ok:false,reason,error}\npin(target, text, {from: name}?): comment bubble. target: selector or {selector?,text?,nth?}, text as seen or labelled\n  max 6, 300 characters; no frames; lost on navigation\nunpin(n) clear() list(): n|shown?|on\nchanges() since last call: n|closed, cleared or gone|by|on; left: call again",
       "lastVerified": "2026-12-30",
       "matches": [],
-      "modules": {},
+      "modules": {
+        "fill": {
+          "bytes": 8984,
+          "help": "fill: propose(field, value, text?, {from}?): pin offering a value, set by the person's click. changes(): accepted,\n  declined, changed to X, not set. field: handle, name or label. Checkbox: true or false\nwrite.fill(form, {field: value}) -> lines field|set or not set|note; never submits. write.applyProposal(n)\n  Ask before any write. Refused: credential, payment, hidden, file fields",
+          "path": "helpers/_assist/dist/tools/fill.js",
+          "reads": [
+            "propose"
+          ],
+          "sha256": "ab21296b5ecca4de14b9a5cdc828e452c5477439ce2e806170de3782cb754dec",
+          "summary": "Propose a value for a field for the person to accept, or fill fields; never submits",
+          "writes": [
+            "write.fill",
+            "write.applyProposal"
+          ]
+        },
+        "forms": {
+          "bytes": 6288,
+          "help": "forms: listForms() -> lines form|title|fields|visible or hidden\ngetFields(form?, {field}?) -> {form, lines handle|label|type|value|flags|choices}. form: number, id or name (default:\n  first visible). flags: required disabled readonly hidden. handle: selector for pin, propose, fill. Checkbox: true or false.\n  {field: handle}: all its choices, value|text|now|disabled. Secret, file and hidden values are withheld.\nmore(n): part n when parts > 1",
+          "path": "helpers/_assist/dist/tools/forms.js",
+          "reads": [
+            "listForms",
+            "getFields",
+            "more"
+          ],
+          "sha256": "961446b6cb7f13f0ad67d49d999bd65feb2f74c097e0a6b4e7b82fc201ee0ad4",
+          "summary": "Read a page's forms: which there are, each field's label, type, value and choices",
+          "writes": []
+        }
+      },
       "path": "helpers/_assist/dist/index.js",
       "reads": [
         "pin",
         "unpin",
         "clear",
         "list",
-        "changes"
+        "changes",
+        "listForms",
+        "getFields",
+        "more",
+        "propose"
       ],
       "requiresAuth": false,
-      "sha256": "0e28734190ed4f83ab34d8a3ccd879137f38f9a026a9abae78845d2e8ba0a17c",
+      "sha256": "59d244da5e4041ac830b99c4d0ddb4744a1b3c318a1069766697b45ca25719c2",
       "status": "ok",
-      "summary": "Any website: mark parts of the page with numbered comment bubbles for the person to read, and hear when they close one",
-      "version": "1.0.0",
-      "writes": []
+      "summary": "Any website: numbered comment bubbles beside parts of the page for the person to read; modules read a page's forms and propose or fill values",
+      "version": "1.1.0",
+      "writes": [
+        "write.fill",
+        "write.applyProposal"
+      ]
     },
     "cgamanagement.co.uk": {
       "bytes": 16736,

@@ -256,7 +256,8 @@ Where things go: unit tests in `tests/<name>.test.mjs`; fixture tests in
 `tests/browser/_browser.mjs` provides `openOffline` and `installAll`. The
 source marker in each `src` file names the `_lib` files to inline (a core
 needs `guard.js` and, with modules, `register.js`; a module needs
-`module.js`). The unit-test fake context has no `location.origin` or
+`module.js`; `fields.js` is for modules that read or set form fields on any
+page). The unit-test fake context has no `location.origin` or
 `location.search`; add them when testing a same-origin helper.
 
 Run `npm run build`, `npm run verify`, `npm test`, `npm run test:fixture` and

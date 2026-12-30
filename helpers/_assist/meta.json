@@ -1,11 +1,15 @@
 {
   "domain": "_assist",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "anyHost": true,
   "matches": [],
-  "summary": "Any website: mark parts of the page with numbered comment bubbles for the person to read, and hear when they close one",
+  "summary": "Any website: numbered comment bubbles beside parts of the page for the person to read; modules read a page's forms and propose or fill values",
   "reads": ["pin", "unpin", "clear", "list", "changes"],
   "writes": [],
+  "modules": [
+    { "name": "forms", "summary": "Read a page's forms: which there are, each field's label, type, value and choices", "reads": ["listForms", "getFields", "more"], "writes": [] },
+    { "name": "fill", "summary": "Propose a value for a field for the person to accept, or fill fields; never submits", "reads": ["propose"], "writes": ["write.fill", "write.applyProposal"] }
+  ],
   "requiresAuth": false,
   "maxDistBytes": 9000
 }

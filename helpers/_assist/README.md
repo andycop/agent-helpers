@@ -3,6 +3,8 @@
 Lets an agent mark parts of any web page for the person it is working with:
 a frame round an element and a numbered comment bubble beside it. For
 commentary ("this is the total I meant") and support ("press this next").
+Two modules read a page's forms and help to fill them in. Nothing here ever
+submits a form.
 Installs at `window.__agentHelpers["_assist"]`.
 
 It belongs to no site. It is fetched by its id
@@ -31,11 +33,64 @@ request and reads no storage.
 - Failures: `bad-input`, `not-found` (nothing visible matched), `busy` (6
   pins), `replaced` (the helper was installed again meanwhile), `page-error`.
 
+## Module `forms` (reads only)
+
+| Tool | Does |
+|---|---|
+| `listForms()` | `form\|title\|fields\|visible or hidden` per form. The title is its id, name, label or nearest heading. Fields outside any form are grouped by the dialog or `role=form` around them, else as one group. |
+| `getFields(form?, { field }?)` | `handle\|label\|type\|value\|flags\|choices` per field of one form (its number, id or name; the first visible one by default). Flags: `required`, `disabled`, `readonly`, `hidden`. A group of radio buttons is one field; a checkbox is `true` or `false`. With `field`, every choice of that field: `value\|text\|now\|disabled`. |
+| `more(n)` | Part `n` of the last listing, when it said `parts`. |
+
+The handle is a CSS selector that finds exactly that field
+(`input[name='email']`), so `pin` takes it too and it holds after a redraw.
+Labels come from `aria-label`, `aria-labelledby`, label elements, `title`, and
+the placeholder last. Long labels, values and choice lists are cut.
+
+## Module `fill`
+
+| Tool | Does |
+|---|---|
+| `propose(field, value, text?, { from }?)` | A pin on the field with the value now, the value proposed and, for a drop-down or radio group, the choices with the proposed one marked. "Use this" sets it, "No" declines. Choosing a value in the page settles it too. |
+| `write.fill(form, { field: value })` | Sets several fields. Returns `set`, `notSet` and `field\|set or not set\|why or note`, what was not set first. |
+| `write.applyProposal(n)` | Sets proposal `n` for the agent, after the person agreed elsewhere. |
+
+- `field` is a handle, a name or id, or the whole label. When several match,
+  it is refused and nothing is guessed.
+- Values: text or a number; `true` or `false` for a checkbox; an option's value
+  or its text for a drop-down or radio group; a list for a multiple select. A
+  value that is not a choice, or that the field will not hold, is refused.
+- `changes()` adds these outcomes: `accepted`, `declined`, `changed to X`,
+  `not set, why`.
+- Text goes in through the element's native setter with bubbling `input` and
+  `change` events, so pages built with React and the like register it.
+  Checkboxes and radio buttons are clicked. If the page puts the old value
+  back the field is reported as not set; if it changes the value, the note
+  says to what.
+- Closed `details` around a field are opened. Disabled and read-only fields
+  are skipped. A field that is set but not on screen is noted as hidden.
+- Filled fields (or the label around them) are outlined for ten seconds by an
+  animation, which leaves the page's own styles and attributes alone.
+
+**It never submits**: there is no submit call, no button of the page is
+pressed and no key is sent. A page can still act by itself when a value
+changes (a drop-down that submits or reloads); that cannot be seen from
+outside.
+
+**Withheld fields.** Hidden and file fields, masked text fields, fields whose
+`autocomplete` names a credential, a one-time code or a payment card, and
+fields whose name or id says so (`passcode`, `cvv`, `card_number`, ...) are
+listed without their value, and `propose` and `write.*` refuse them. The name
+rule can catch a harmless field; the person fills that one in. It can also
+miss one that carries no sign at all, or that is named in another language.
+
 ## Reads or writes?
 
-All of these are declared as `reads`. They change none of the site's data and
+The core and `forms` are `reads`. They change none of the site's data and
 nothing the site would send. They do draw on the person's screen: an overlay
-the person can close at any time.
+the person can close at any time. `propose` is a read for the same reason: it
+draws an offer, and only the person's click (or their own choice) changes the
+field. `write.fill` and `write.applyProposal` change what the site would be
+sent, so the agent asks first.
 
 ## What it does to the page
 
@@ -57,6 +112,9 @@ the person can close at any time.
 ## Limits
 
 - The page's own document only: not inside frames or shadow roots.
+- Only native form controls. Drop-downs and editors built from other elements
+  (`role=combobox`, `contenteditable`) are not listed.
+- A proposal opens the closed `details` around its field, so that it shows.
 - Pins do not survive navigation. After `restore`, pin again. A stored copy is
   per origin, so on a new site install again.
 - Bubbles beside neighbouring targets can overlap; the later one is on top.

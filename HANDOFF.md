@@ -13,7 +13,9 @@ helper that works on any website: `anyHost: true`, no `matches`, no network,
 fetched by id with `agent-fetch.sh _<id>`. The build, both schemas, verify,
 the fetch script and the skill all know about it; no existing helper's dist or
 hash changed. The first one is `_assist`: `pin`, `unpin`, `clear`, `list`,
-`changes`, a port of the pins in Andy's agent-framework. The skill's `pin.env`
+`changes`, a port of the pins in Andy's agent-framework, with two modules:
+`forms` (`listForms`, `getFields`, `more`) and `fill` (`propose`,
+`write.fill`, `write.applyProposal`), which never submit. The skill's `pin.env`
 does not reach it yet (item 1 below).
 
 ## What this is
@@ -36,7 +38,7 @@ improvising without it, setup included.
 | `en.wikipedia.org` | 1.1.0 | core 21.4 KB + 3 modules | Parses pages. Predates the size and paging rules. |
 | `find-and-update.company-information.service.gov.uk` | 1.1.1 | core 8.9 KB + company, people, network | Reads same-origin pages without navigating. `mapNetwork` is the flagship tool. |
 | `www.gov.uk` | 2.0.0 | one file, 8,965 bytes | Reads the public Content API. 35 bytes under the limit. |
-| `_assist` | 1.0.0 | one file, 7.4 KB | Generic. Comment bubbles on any page. Not yet tried in Claude in Chrome. |
+| `_assist` | 1.1.0 | core 8,995 bytes + forms, fill (8,984) | Generic. Comment bubbles on any page; reads, proposes and fills form fields. 5 and 16 bytes under the limit. Not yet tried in Claude in Chrome. |
 
 Also in the tree:
 
@@ -44,17 +46,17 @@ Also in the tree:
   enforces `maxDistBytes`, writes `manifest.json`), `verify.mjs`,
   `agent-fetch.sh` (pinned fetch, sha256 check, prints tool reference).
 - `helpers/_lib/`: `guard.js`, `dom.js`, `sameorigin.js` (HTML or JSON),
-  `register.js`, `module.js`.
+  `register.js`, `module.js`, `fields.js` (forms and fields, for `_assist`).
 - `skill/agent-helpers/`: the skill that teaches an agent to use and build
   helpers. `SKILL.md`, `references/using.md`, `references/building.md`,
   `scripts/agent-fetch.sh` (must stay identical to `tools/agent-fetch.sh`),
   `snippets/install.js`, `restore.js`, `clear.js`, and `pin.env`.
-- Tests: 140 unit (`npm test`), 51 offline browser (`npm run test:fixture`),
+- Tests: 168 unit (`npm test`), 76 offline browser (`npm run test:fixture`),
   plus a live `contract.test.mjs` per helper.
 
 ## Verified, and not
 
-Verified by re-running on 2026-12-13: build, verify, unit tests, fixture
+Verified by re-running on 2026-12-30: build, verify, unit tests, fixture
 tests, all green.
 
 Not verified:

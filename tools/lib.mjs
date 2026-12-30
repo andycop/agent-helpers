@@ -23,7 +23,7 @@ export const MARKER = "/* _lib/guard.js and _lib/dom.js are inlined here by the 
 // also names _lib/register.js. A module (src/tools/<name>.js) writes:
 //   /* _lib/module.js is inlined here by the build */
 export const MARKER_RE = /\/\* (_lib\/[a-z0-9_-]+\.js(?:(?:, | and )_lib\/[a-z0-9_-]+\.js)*) (?:is|are) inlined here by the build \*\//g;
-export const LIB_FILES = ["guard.js", "dom.js", "sameorigin.js", "register.js", "module.js"];
+export const LIB_FILES = ["guard.js", "dom.js", "sameorigin.js", "register.js", "module.js", "fields.js"];
 
 export class BuildError extends Error {}
 

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Assist fixture: forms</title>
+<style>
+  body { margin: 20px; font: 16px sans-serif; }
+  label { display: block; }
+  .away { display: none; }
+</style>
+</head>
+<body>
+<form class="away" name="old"><input name="gone_field"></form>
+
+<h2>Your details</h2>
+<form id="details" action="/submitted" method="post">
+  <input type="hidden" name="csrf" value="hidden-value-1">
+  <label for="full">Full name</label><input id="full" name="full_name" required maxlength="20" value="Ann Example">
+  <span id="l1">Email</span> <span id="l2">(work)</span><input id=":r1:" type="email" aria-labelledby="l1 l2">
+  <label>Country <select name="country"><option value="">Choose</option><option value="fr">France</option><option value="de">Germany</option><option value="xx" disabled>Closed</option></select></label>
+  <label>Topics <select name="topics" multiple><option>News</option><option>Events</option><option>Offers</option></select></label>
+  <fieldset><legend>Contact by</legend>
+    <label><input type="radio" name="by" value="post"> Post</label>
+    <label><input type="radio" name="by" value="phone"> Phone</label>
+  </fieldset>
+  <label><input type="checkbox" name="extras" value="gift"> Gift wrap</label>
+  <label><input type="checkbox" name="extras" value="note"> Gift note</label>
+  <details><summary>More</summary><details><summary>Even more</summary><label>Nickname <input name="nick"></label></details></details>
+  <div class="away"><label>Internal code <input name="code"></label></div>
+  <label>Quantity <input name="qty" type="number" value="2"></label>
+  <input placeholder="Voucher">
+  <label>Locked <input name="locked" value="as is" disabled></label>
+  <label>Fixed <input name="fixed" value="as is" readonly></label>
+  <label>Comments <textarea name="comments">line one</textarea></label>
+  <label>Pass phrase <input name="pw" type="password" value="hidden-value-2"></label>
+  <label>Shown again <input name="new_password" type="text" value="hidden-value-3"></label>
+  <label>Card number <input name="cc" autocomplete="billing cc-number" value="hidden-value-4"></label>
+  <label>Expiry month <select name="exp" autocomplete="cc-exp-month"><option>01</option><option selected>07</option></select></label>
+  <label>Code from your phone <input name="sms" autocomplete="one-time-code" value="hidden-value-5"></label>
+  <label>Attachment <input name="file" type="file"></label>
+  <button>Send</button> <input type="submit" value="Send too"> <button type="button" id="plain">Do nothing</button>
+</form>
+
+<form aria-label="Site search" action="/submitted"><input type="search" name="q"><button>Go</button></form>
+
+<label>Loose field <input name="loose" value="7"></label>
+
+<h3>Controlled</h3>
+<div role="form" aria-label="Controlled form">
+  <label>Controlled <input id="controlled" value="start"></label>
+  <label><input type="checkbox" id="agree"> I agree</label>
+  <label>Stubborn <input id="stubborn" value="mine"></label>
+  <label>Postcode <input id="postcode"></label>
+</div>
+<script>
+  window.submitted = [];
+  document.addEventListener("submit", (e) => { window.submitted.push("event"); e.preventDefault(); }, true);
+  for (const k of ["submit", "requestSubmit"]) HTMLFormElement.prototype[k] = function () { window.submitted.push(k); };
+  window.keys = [];
+  for (const t of ["keydown", "keypress", "keyup"]) document.addEventListener(t, (e) => window.keys.push(e.key), true);
+  document.addEventListener("click", (e) => { if (e.target.closest("button,[type=submit]")) window.keys.push("press"); });
+
+  // Controlled inputs, the way React does them: a value setter on the element
+  // records what the page's own code set, so an input event counts only when
+  // the value differs from that record; and the page then draws its state.
+  window.state = { controlled: "start", agree: false };
+  function controlled(el, key, prop, event) {
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, prop);
+    let tracked = native.get.call(el);
+    Object.defineProperty(el, prop, { configurable: true, get() { return native.get.call(this); }, set(v) { tracked = v; native.set.call(this, v); } });
+    el.addEventListener(event, () => {
+      const now = native.get.call(el);
+      if (now !== tracked) { tracked = now; window.state[key] = now; }
+      setTimeout(() => { el[prop] = window.state[key]; });
+    });
+  }
+  controlled(document.getElementById("controlled"), "controlled", "value", "input");
+  controlled(document.getElementById("agree"), "agree", "checked", "click");
+  document.getElementById("stubborn").addEventListener("input", (e) => { e.target.value = "mine"; });
+  document.getElementById("postcode").addEventListener("change", (e) => { e.target.value = e.target.value.toUpperCase(); });
+  window.events = [];
+  for (const t of ["input", "change", "click"]) document.addEventListener(t, (e) => { if (e.target.name) window.events.push(t + ":" + e.target.name); });
+</script>
+</body>
+</html>

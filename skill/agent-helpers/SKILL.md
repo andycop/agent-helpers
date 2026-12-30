@@ -59,7 +59,9 @@ mean, or ask them to move their tab into your group.
    A generic helper installs on any site. There is one, `_assist`: it puts a
    numbered comment bubble beside any part of the page, for the person to
    read. Fetch it by that id in place of the hostname when you need to show
-   the person something; a hostname lookup never offers it.
+   the person something; a hostname lookup never offers it. Its modules
+   `forms` and `fill` read a page's forms, propose values the person accepts
+   with a click, and fill fields. They never submit.
 1. **Look up and verify** (shell). `<skill>` is this skill's folder.
    ```sh
    set -a; . <skill>/pin.env; set +a
